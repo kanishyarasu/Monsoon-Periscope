@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hillside Paddy Sluices</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell" data-game-state="MENU">
+    <!-- Separate HUD Section -->
+    <header id="hud" class="hud" aria-label="Game Heads-Up Display">
+      <div class="hud-brand">
+        <span class="hud-emblem" aria-hidden="true"></span>
+        <div class="hud-title-group">
+          <span class="hud-game-title">Hillside Paddy Sluices</span>
+          <span id="hud-level-name" class="hud-level-subtitle">Terrace 1 &middot; Cloudbreak Ridge</span>
+        </div>
+      </div>
+
+      <div class="hud-metrics" aria-label="Level Status">
+        <div class="hud-pill">
+          <span class="hud-label">Level</span>
+          <span id="hud-level-indicator" class="hud-value">1 / 9</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Monsoon</span>
+          <span id="hud-monsoon-status" class="hud-value">Gentle Mist</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">State</span>
+          <span id="hud-state-badge" class="hud-value hud-state-badge">MENU</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-hud-pause" class="btn btn-ghost" type="button" disabled>
+          Pause
+        </button>
+        <button id="btn-hud-menu" class="btn btn-ghost" type="button" hidden>
+          Title
+        </button>
+      </div>
+    </header>
+
+    <!-- Separate Game Canvas Section -->
+    <main id="canvas-section" class="canvas-section" aria-label="Game Canvas Stage">
+      <div id="canvas-wrapper" class="canvas-wrapper">
+        <canvas id="game-canvas" aria-label="Hillside Paddy Sluices Playfield"></canvas>
+
+        <!-- Title / MENU Screen Overlay -->
+        <section
+          id="overlay-menu"
+          class="overlay overlay-menu"
+          aria-labelledby="title-heading"
+        >
+          <div class="overlay-card menu-card">
+            <p class="eyebrow">Monsoon Terrace Management</p>
+            <h1 id="title-heading" class="game-title">Hillside Paddy Sluices</h1>
+            <p class="game-tagline">
+              Guide seasonal monsoon streams across nine terraced hillsides, balancing
+              wooden sluice gates before basins run dry or overflow.
+            </p>
+
+            <div class="level-preview-strip" aria-label="Nine Hillside Levels">
+              <span class="level-preview-label">9 Hillside Terraces</span>
+              <div id="menu-level-dots" class="level-dots" aria-hidden="true"></div>
+            </div>
+
+            <div class="overlay-actions">
+              <button id="btn-play" class="btn btn-primary" type="button">
+                Play
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAUSED Screen Overlay -->
+        <section
+          id="overlay-paused"
+          class="overlay overlay-paused"
+          aria-labelledby="paused-heading"
+          hidden
+        >
+          <div class="overlay-card">
+            <p class="eyebrow">Monsoon Paused</p>
+            <h2 id="paused-heading" class="overlay-heading">Resting by the Sluice</h2>
+            <p id="paused-level-summary" class="overlay-text">
+              Level 1 &mdash; Cloudbreak Ridge
+            </p>
+            <div class="overlay-actions">
+              <button id="btn-resume" class="btn btn-primary" type="button">
+                Resume
+              </button>
+              <button id="btn-paused-menu" class="btn btn-secondary" type="button">
+                Main Menu
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- LEVEL_COMPLETE Screen Overlay -->
+        <section
+          id="overlay-level-complete"
+          class="overlay overlay-level-complete"
+          aria-labelledby="level-complete-heading"
+          hidden
+        >
+          <div class="overlay-card">
+            <p class="eyebrow">Harvest Nourished</p>
+            <h2 id="level-complete-heading" class="overlay-heading">Terrace Balanced</h2>
+            <p id="level-complete-summary" class="overlay-text">
+              All paddy basins sustained through the monsoon squall.
+            </p>
+            <div class="overlay-actions">
+              <button id="btn-next-level" class="btn btn-primary" type="button">
+                Next Terrace
+              </button>
+              <button id="btn-complete-menu" class="btn btn-secondary" type="button">
+                Main Menu
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- GAME_OVER Screen Overlay -->
+        <section
+          id="overlay-game-over"
+          class="overlay overlay-game-over"
+          aria-labelledby="game-over-heading"
+          hidden
+        >
+          <div class="overlay-card">
+            <p class="eyebrow">Terrace Breached</p>
+            <h2 id="game-over-heading" class="overlay-heading">Monsoon Overflow</h2>
+            <p id="game-over-summary" class="overlay-text">
+              The hillside channels gave way under heavy rainfall.
+            </p>
+            <div class="overlay-actions">
+              <button id="btn-retry" class="btn btn-primary" type="button">
+                Retry Terrace
+              </button>
+              <button id="btn-gameover-menu" class="btn btn-secondary" type="button">
+                Main Menu
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script defer src="src/constants.js"></script>
+  <script defer src="src/levels.js"></script>
+  <script defer src="src/state.js"></script>
+  <script defer src="src/renderer.js"></script>
+  <script defer src="src/ui.js"></script>
+  <script defer src="src/game.js"></script>
+  <script defer src="src/main.js"></script>
+</body>
+</html>
