@@ -301,8 +301,8 @@
       const boxY = h * 0.5 - boxH * 0.5;
 
       ctx.save();
-      ctx.fillStyle = 'rgba(16, 29, 31, 0.72)';
-      ctx.strokeStyle = `rgba(199, 169, 101, ${pulse * 0.55})`;
+      ctx.fillStyle = 'rgba(30, 34, 26, 0.8)';
+      ctx.strokeStyle = `rgba(181, 141, 99, ${pulse * 0.6})`;
       ctx.lineWidth = 1.5;
 
       this._roundRect(ctx, boxX, boxY, boxW, boxH, 14);
@@ -311,7 +311,7 @@
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f2f5eb';
+      ctx.fillStyle = '#f5f0e1';
       ctx.font = '600 17px Georgia, serif';
       ctx.fillText(
         `Terrace ${levelConfig.id}: ${levelConfig.name}`,
@@ -319,7 +319,7 @@
         boxY + 32
       );
 
-      ctx.fillStyle = '#b7cbc7';
+      ctx.fillStyle = '#d6ceb8';
       ctx.font = '13px "Segoe UI", sans-serif';
       ctx.fillText(
         `${levelConfig.terraceCount} terraces \u2022 ${levelConfig.sluiceCount} sluices \u2022 Canvas ready for gameplay`,

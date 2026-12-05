@@ -17,6 +17,28 @@
   });
 
   /**
+   * Supported gravity directions for the HUD indicator and future physics.
+   * @readonly
+   * @enum {string}
+   */
+  HillsidePaddy.GRAVITY_DIRECTIONS = Object.freeze({
+    DOWN: 'DOWN',
+    LEFT: 'LEFT',
+    UP: 'UP',
+    RIGHT: 'RIGHT',
+  });
+
+  /**
+   * Human-readable labels for each gravity direction.
+   */
+  HillsidePaddy.GRAVITY_LABELS = Object.freeze({
+    DOWN: 'Down',
+    LEFT: 'Left',
+    UP: 'Up',
+    RIGHT: 'Right',
+  });
+
+  /**
    * Total number of planned hillside levels.
    */
   HillsidePaddy.TOTAL_LEVELS = 9;
@@ -33,15 +55,15 @@
    * Visual palette shared by canvas backdrop and future entity renderers.
    */
   HillsidePaddy.PALETTE = Object.freeze({
-    skyTop: '#16292c',
-    skyMid: '#234042',
-    skyHorizon: '#35584e',
-    mistGlow: 'rgba(195, 224, 219, 0.14)',
-    ridgeFar: '#1b3332',
-    ridgeMid: '#224139',
-    terraceTiers: ['#2d563c', '#356643', '#41774b', '#4d8852', '#5b995b'],
-    waterSurface: 'rgba(138, 194, 189, 0.24)',
-    bundEarth: '#6e583d',
-    rainStreak: 'rgba(214, 236, 232, 0.26)',
+    skyTop: '#192c2f',
+    skyMid: '#244247',
+    skyHorizon: '#355c54',
+    mistGlow: 'rgba(191, 232, 242, 0.14)',
+    ridgeFar: '#1d3633',
+    ridgeMid: '#25473a',
+    terraceTiers: ['#2b5638', '#346640', '#3e7b47', '#4e8e52', '#63a45c'],
+    waterSurface: 'rgba(107, 192, 214, 0.28)',
+    bundEarth: '#7a5a3d',
+    rainStreak: 'rgba(229, 243, 246, 0.26)',
   });
 })(window);

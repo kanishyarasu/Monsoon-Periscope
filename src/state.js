@@ -4,43 +4,77 @@
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
 
   /**
-   * Manages canonical game states and 9-level progression.
+   * Manages canonical game states, 9-level progression, and HUD telemetry state.
    */
   class GameStateManager {
     constructor() {
-      const { GAME_STATES } = HillsidePaddy;
+      const { GAME_STATES, GRAVITY_DIRECTIONS } = HillsidePaddy;
 
       this._state = GAME_STATES.MENU;
       this._currentLevel = 1;
-      this._listeners = new Set();
+      this._score = 0;
+      this._moves = 0;
+      this._waterLevel = 0;
+      this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
+      this._soundEnabled = true;
 
+      this._listeners = new Set();
       this._validStates = new Set(Object.values(GAME_STATES));
+      this._validGravity = new Set(Object.values(GRAVITY_DIRECTIONS));
     }
 
-    /**
-     * @returns {string}
-     */
     get state() {
       return this._state;
     }
 
-    /**
-     * @returns {number} 1-based level index (1..9)
-     */
     get currentLevel() {
       return this._currentLevel;
     }
 
-    /**
-     * @returns {object}
-     */
     get levelConfig() {
       return HillsidePaddy.getLevelConfig(this._currentLevel);
     }
 
+    get score() {
+      return this._score;
+    }
+
+    get moves() {
+      return this._moves;
+    }
+
+    get waterLevel() {
+      return this._waterLevel;
+    }
+
+    get gravityDirection() {
+      return this._gravityDirection;
+    }
+
+    get soundEnabled() {
+      return this._soundEnabled;
+    }
+
+    /**
+     * Returns the full state snapshot consumed by UI and renderers.
+     */
+    getSnapshot(previousState = this._state) {
+      return {
+        state: this._state,
+        previousState,
+        level: this._currentLevel,
+        levelConfig: this.levelConfig,
+        score: this._score,
+        moves: this._moves,
+        waterLevel: this._waterLevel,
+        gravityDirection: this._gravityDirection,
+        soundEnabled: this._soundEnabled,
+      };
+    }
+
     /**
      * Registers a state change listener.
-     * @param {(snapshot: {state: string, previousState: string, level: number, levelConfig: object}) => void} listener
+     * @param {(snapshot: object) => void} listener
      * @returns {() => void} unsubscribe callback
      */
     subscribe(listener) {
@@ -81,12 +115,56 @@
       this._emit(this._state);
     }
 
+    /**
+     * Updates HUD metrics (intended for future gameplay hooks).
+     * @param {{score?: number, moves?: number, waterLevel?: number, gravityDirection?: string}} metrics
+     */
+    setHudMetrics(metrics) {
+      let changed = false;
+
+      if (typeof metrics.score === 'number' && metrics.score !== this._score) {
+        this._score = Math.max(0, Math.floor(metrics.score));
+        changed = true;
+      }
+      if (typeof metrics.moves === 'number' && metrics.moves !== this._moves) {
+        this._moves = Math.max(0, Math.floor(metrics.moves));
+        changed = true;
+      }
+      if (typeof metrics.waterLevel === 'number') {
+        const clampedWater = Math.max(0, Math.min(100, Math.round(metrics.waterLevel)));
+        if (clampedWater !== this._waterLevel) {
+          this._waterLevel = clampedWater;
+          changed = true;
+        }
+      }
+      if (
+        metrics.gravityDirection &&
+        this._validGravity.has(metrics.gravityDirection) &&
+        metrics.gravityDirection !== this._gravityDirection
+      ) {
+        this._gravityDirection = metrics.gravityDirection;
+        changed = true;
+      }
+
+      if (changed) {
+        this._emit(this._state);
+      }
+    }
+
+    toggleSound() {
+      this._soundEnabled = !this._soundEnabled;
+      this._emit(this._state);
+    }
+
     startGame(levelNumber = this._currentLevel) {
+      const previousState = this._state;
       this._currentLevel = Math.max(
         1,
         Math.min(HillsidePaddy.TOTAL_LEVELS, Math.floor(levelNumber))
       );
-      this.setState(HillsidePaddy.GAME_STATES.PLAYING);
+      this._resetLevelMetrics();
+      this._state = HillsidePaddy.GAME_STATES.PLAYING;
+      this._emit(previousState);
     }
 
     pause() {
@@ -126,16 +204,20 @@
     }
 
     returnToMenu() {
-      this.setState(HillsidePaddy.GAME_STATES.MENU);
+      const previousState = this._state;
+      this._resetLevelMetrics();
+      this._state = HillsidePaddy.GAME_STATES.MENU;
+      this._emit(previousState);
+    }
+
+    _resetLevelMetrics() {
+      this._moves = 0;
+      this._waterLevel = 0;
+      this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
     }
 
     _emit(previousState) {
-      const snapshot = {
-        state: this._state,
-        previousState,
-        level: this._currentLevel,
-        levelConfig: this.levelConfig,
-      };
+      const snapshot = this.getSnapshot(previousState);
       this._listeners.forEach((listener) => listener(snapshot));
     }
   }

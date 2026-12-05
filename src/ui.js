@@ -15,13 +15,30 @@
 
       this.appShell = document.getElementById('app');
 
-      // HUD elements
+      // HUD progression & metric elements
       this.hudLevelName = document.getElementById('hud-level-name');
       this.hudLevelIndicator = document.getElementById('hud-level-indicator');
-      this.hudMonsoonStatus = document.getElementById('hud-monsoon-status');
-      this.hudStateBadge = document.getElementById('hud-state-badge');
+      this.hudLevelTrack = document.getElementById('hud-level-track');
+      this.hudScore = document.getElementById('hud-score');
+      this.hudMoves = document.getElementById('hud-moves');
+      this.hudWaterValue = document.getElementById('hud-water-value');
+      this.hudWaterFill = document.getElementById('hud-water-fill');
+      this.hudWaterMeter = document.querySelector('.water-meter');
+      this.hudGravityBadge = document.getElementById('hud-gravity-badge');
+      this.hudGravityLabel = document.getElementById('hud-gravity-label');
+
+      // Toolbar buttons & icons
       this.btnHudPause = document.getElementById('btn-hud-pause');
-      this.btnHudMenu = document.getElementById('btn-hud-menu');
+      this.labelHudPause = document.getElementById('label-hud-pause');
+      this.iconPause = document.getElementById('icon-pause');
+      this.iconPlayResume = document.getElementById('icon-play-resume');
+
+      this.btnHudRestart = document.getElementById('btn-hud-restart');
+
+      this.btnHudSound = document.getElementById('btn-hud-sound');
+      this.labelHudSound = document.getElementById('label-hud-sound');
+      this.iconSoundOn = document.getElementById('icon-sound-on');
+      this.iconSoundOff = document.getElementById('icon-sound-off');
 
       // Overlay containers
       this.overlays = {
@@ -37,7 +54,7 @@
       this.levelCompleteSummary = document.getElementById('level-complete-summary');
       this.gameOverSummary = document.getElementById('game-over-summary');
 
-      // Action buttons
+      // Overlay action buttons
       this.btnPlay = document.getElementById('btn-play');
       this.btnResume = document.getElementById('btn-resume');
       this.btnPausedMenu = document.getElementById('btn-paused-menu');
@@ -51,18 +68,13 @@
     }
 
     init() {
-      this._buildMenuLevelDots();
+      this._buildLevelIndicators();
       this._bindEvents();
       this._unsubscribe = this.stateManager.subscribe((snapshot) =>
         this.renderState(snapshot)
       );
 
-      this.renderState({
-        state: this.stateManager.state,
-        previousState: this.stateManager.state,
-        level: this.stateManager.currentLevel,
-        levelConfig: this.stateManager.levelConfig,
-      });
+      this.renderState(this.stateManager.getSnapshot());
     }
 
     destroy() {
@@ -74,30 +86,72 @@
     }
 
     /**
-     * Updates HUD labels, button states, and active overlay for the given state snapshot.
-     * @param {{state: string, level: number, levelConfig: object}} snapshot
+     * Updates HUD metrics, progression indicator, toolbar state, and overlays.
+     * @param {object} snapshot
      */
     renderState(snapshot) {
-      const { GAME_STATES, TOTAL_LEVELS } = HillsidePaddy;
-      const { state, level, levelConfig } = snapshot;
+      const { GAME_STATES, GRAVITY_LABELS, TOTAL_LEVELS } = HillsidePaddy;
+      const {
+        state,
+        level,
+        levelConfig,
+        score,
+        moves,
+        waterLevel,
+        gravityDirection,
+        soundEnabled,
+      } = snapshot;
 
       if (this.appShell) {
         this.appShell.dataset.gameState = state;
       }
 
-      // Sync HUD section
+      // Sync HUD title & 9-level progression
       this.hudLevelName.textContent = `Terrace ${level} \u00b7 ${levelConfig.name}`;
       this.hudLevelIndicator.textContent = `${level} / ${TOTAL_LEVELS}`;
-      this.hudMonsoonStatus.textContent = levelConfig.monsoonLabel;
-      this.hudStateBadge.textContent = state;
+      this._updateLevelTrack(level);
 
+      // Sync Score, Moves, Water Level
+      this.hudScore.textContent = score.toLocaleString();
+      this.hudMoves.textContent = String(moves);
+      this.hudWaterValue.textContent = `${waterLevel}%`;
+      this.hudWaterFill.style.width = `${waterLevel}%`;
+      if (this.hudWaterMeter) {
+        this.hudWaterMeter.setAttribute('aria-valuenow', String(waterLevel));
+      }
+
+      // Sync Gravity Direction indicator
+      if (this.hudGravityBadge) {
+        this.hudGravityBadge.dataset.direction = gravityDirection;
+      }
+      this.hudGravityLabel.textContent =
+        GRAVITY_LABELS[gravityDirection] || 'Down';
+
+      // Sync Toolbar Controls (Pause, Restart, Sound)
       const isPlaying = state === GAME_STATES.PLAYING;
       const isPaused = state === GAME_STATES.PAUSED;
       const isMenu = state === GAME_STATES.MENU;
 
       this.btnHudPause.disabled = !isPlaying && !isPaused;
-      this.btnHudPause.textContent = isPaused ? 'Resume' : 'Pause';
-      this.btnHudMenu.hidden = isMenu;
+      this.btnHudPause.classList.toggle('is-active', isPaused);
+      this.btnHudPause.setAttribute(
+        'aria-label',
+        isPaused ? 'Resume Game' : 'Pause Game'
+      );
+      this.labelHudPause.textContent = isPaused ? 'Resume' : 'Pause';
+      this.iconPause.hidden = isPaused;
+      this.iconPlayResume.hidden = !isPaused;
+
+      this.btnHudRestart.disabled = isMenu;
+
+      this.btnHudSound.setAttribute('aria-pressed', String(soundEnabled));
+      this.btnHudSound.setAttribute(
+        'aria-label',
+        soundEnabled ? 'Mute Sound' : 'Unmute Sound'
+      );
+      this.labelHudSound.textContent = soundEnabled ? 'Sound' : 'Muted';
+      this.iconSoundOn.hidden = !soundEnabled;
+      this.iconSoundOff.hidden = soundEnabled;
 
       // Sync Overlays
       Object.entries(this.overlays).forEach(([overlayState, element]) => {
@@ -106,7 +160,7 @@
         }
       });
 
-      this._updateLevelDots(level);
+      this._updateMenuLevelDots(level);
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
       this.levelCompleteSummary.textContent = `Terrace ${level} (${levelConfig.name}) stabilized.`;
       this.gameOverSummary.textContent = `Terrace ${level} (${levelConfig.name}) channels gave way.`;
@@ -117,21 +171,45 @@
       }
     }
 
-    _buildMenuLevelDots() {
-      if (!this.menuLevelDots) {
-        return;
+    _buildLevelIndicators() {
+      const total = HillsidePaddy.TOTAL_LEVELS;
+
+      if (this.hudLevelTrack) {
+        this.hudLevelTrack.innerHTML = '';
+        for (let i = 1; i <= total; i += 1) {
+          const step = document.createElement('li');
+          step.className = 'level-step';
+          step.dataset.level = String(i);
+          step.title = `Level ${i}: ${HillsidePaddy.getLevelConfig(i).name}`;
+          this.hudLevelTrack.appendChild(step);
+        }
       }
-      this.menuLevelDots.innerHTML = '';
-      for (let i = 1; i <= HillsidePaddy.TOTAL_LEVELS; i += 1) {
-        const dot = document.createElement('span');
-        dot.className = 'level-dot';
-        dot.dataset.level = String(i);
-        dot.textContent = String(i);
-        this.menuLevelDots.appendChild(dot);
+
+      if (this.menuLevelDots) {
+        this.menuLevelDots.innerHTML = '';
+        for (let i = 1; i <= total; i += 1) {
+          const dot = document.createElement('span');
+          dot.className = 'level-dot';
+          dot.dataset.level = String(i);
+          dot.textContent = String(i);
+          this.menuLevelDots.appendChild(dot);
+        }
       }
     }
 
-    _updateLevelDots(activeLevel) {
+    _updateLevelTrack(activeLevel) {
+      if (!this.hudLevelTrack) {
+        return;
+      }
+      const steps = this.hudLevelTrack.querySelectorAll('.level-step');
+      steps.forEach((step) => {
+        const stepLevel = Number(step.dataset.level);
+        step.classList.toggle('is-completed', stepLevel < activeLevel);
+        step.classList.toggle('is-current', stepLevel === activeLevel);
+      });
+    }
+
+    _updateMenuLevelDots(activeLevel) {
       if (!this.menuLevelDots) {
         return;
       }
@@ -155,8 +233,14 @@
         }
       });
 
-      this.btnHudMenu.addEventListener('click', () => {
-        this.stateManager.returnToMenu();
+      this.btnHudRestart.addEventListener('click', () => {
+        if (this.stateManager.state !== HillsidePaddy.GAME_STATES.MENU) {
+          this.stateManager.retryLevel();
+        }
+      });
+
+      this.btnHudSound.addEventListener('click', () => {
+        this.stateManager.toggleSound();
       });
 
       this.btnResume.addEventListener('click', () => {
