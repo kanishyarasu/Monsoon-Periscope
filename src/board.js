@@ -21,7 +21,18 @@
       this.prismStalks = [];
       this.periscopes = [];
       this.sentries = [];
+      this.movableObjects = [];
       this.player = null;
+
+      this.gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
+      this.gravityShiftCount = 0;
+      this.gravityAngle = Math.PI * 0.5;
+      this.targetGravityAngle = Math.PI * 0.5;
+      this.gravityVec = { x: 0, y: 1 };
+      this.gravityShiftTimer = 0;
+      this.gravityShiftDuration = 0.55;
+      this.gravityWarning = false;
+      this.nextGravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.LEFT;
 
       this.visionRays = [];
       this.visionImpacts = [];
@@ -53,7 +64,17 @@
       this.prismStalks = layout.prismStalks;
       this.periscopes = layout.periscopes;
       this.sentries = layout.sentries;
+      this.movableObjects = layout.movableObjects;
       this.player = layout.player;
+
+      this.gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
+      this.gravityShiftCount = 0;
+      this.gravityAngle = Math.PI * 0.5;
+      this.targetGravityAngle = Math.PI * 0.5;
+      this.gravityVec = { x: 0, y: 1 };
+      this.gravityShiftTimer = 0;
+      this.gravityWarning = false;
+      this.nextGravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.LEFT;
 
       this.rotationEffects = [];
       this.detectionAlert = null;
@@ -126,6 +147,44 @@
       if (vx !== 0 || vy !== 0) {
         this.player.targetPos = null;
       }
+    }
+
+    /**
+     * Updates the pre-shift warning indicator state.
+     */
+    setGravityWarning(isWarning, nextDirection) {
+      this.gravityWarning = Boolean(isWarning);
+      if (nextDirection) {
+        this.nextGravityDirection = nextDirection;
+      }
+    }
+
+    /**
+     * Triggers a 90-degree clockwise gravity shift with smooth visual and physics transitions.
+     * @param {string} nextDirection
+     * @param {number} shiftCount
+     * @param {string} upcomingDirection
+     */
+    applyGravityShift(nextDirection, shiftCount, upcomingDirection) {
+      this.gravityDirection = nextDirection;
+      this.gravityShiftCount = shiftCount;
+      this.targetGravityAngle = Math.PI * 0.5 + shiftCount * (Math.PI * 0.5);
+      this.gravityShiftTimer = this.gravityShiftDuration;
+      this.gravityWarning = false;
+      if (upcomingDirection) {
+        this.nextGravityDirection = upcomingDirection;
+      }
+
+      const dirLabel =
+        HillsidePaddy.GRAVITY_LABELS[nextDirection] || nextDirection;
+      this.rotationEffects.push({
+        x: HillsidePaddy.LOGICAL_VIEW.WIDTH * 0.5,
+        y: 92,
+        progress: 0,
+        duration: 0.78,
+        label: `GRAVITY SHIFT \u2192 ${dirLabel.toUpperCase()}`,
+        color: '#8ce8ff',
+      });
     }
 
     /**
@@ -218,6 +277,20 @@
       this.ambientTime += dtSeconds;
       this.flowOffset = (this.flowOffset + dtSeconds * 68) % 1000;
 
+      // Smoothly rotate continuous gravity angle & vector
+      const gravAngleDiff = this.targetGravityAngle - this.gravityAngle;
+      if (Math.abs(gravAngleDiff) > 0.001) {
+        this.gravityAngle += gravAngleDiff * Math.min(1, dtSeconds * 9.5);
+      } else {
+        this.gravityAngle = this.targetGravityAngle;
+      }
+      this.gravityVec.x = Math.cos(this.gravityAngle);
+      this.gravityVec.y = Math.sin(this.gravityAngle);
+
+      if (this.gravityShiftTimer > 0) {
+        this.gravityShiftTimer = Math.max(0, this.gravityShiftTimer - dtSeconds);
+      }
+
       // Smoothly ease prism stalk clockwise rotations
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
@@ -267,8 +340,11 @@
       let blockedBump = false;
       let detectionResult = { detected: false, reason: '' };
 
-      if (gameState === GAME_STATES.PLAYING && this.player) {
-        blockedBump = this._updatePlayer(dtSeconds);
+      if (gameState === GAME_STATES.PLAYING) {
+        this._updateMovableObjects(dtSeconds);
+        if (this.player) {
+          blockedBump = this._updatePlayer(dtSeconds);
+        }
       }
 
       // Recompute vision continuously so patrolling sentries dynamically block/unblock rays
@@ -358,15 +434,74 @@
       }
     }
 
+    _updateMovableObjects(dtSeconds) {
+      if (!this.movableObjects || this.movableObjects.length === 0) {
+        return;
+      }
+
+      const vec =
+        HillsidePaddy.GRAVITY_VECTORS[this.gravityDirection] || { x: 0, y: 1 };
+      const isShifting = this.gravityShiftTimer > 0;
+
+      // During a gravity shift surge, crates glide smoothly; afterward a gentle settling drift prevents floating
+      const tNorm = isShifting
+        ? this.gravityShiftTimer / this.gravityShiftDuration
+        : 0;
+      const slideSpeed = isShifting ? 340 * Math.sin(tNorm * Math.PI * 0.5) : 0;
+
+      for (let i = 0; i < this.movableObjects.length; i += 1) {
+        const obj = this.movableObjects[i];
+        obj.sliding = false;
+
+        if (slideSpeed <= 0.5) {
+          continue;
+        }
+
+        const totalStep = slideSpeed * dtSeconds;
+        const substeps = Math.max(1, Math.ceil(totalStep / 4));
+        const subDx = (vec.x * totalStep) / substeps;
+        const subDy = (vec.y * totalStep) / substeps;
+
+        for (let s = 0; s < substeps; s += 1) {
+          if (!HillsidePaddy.CollisionSystem) {
+            obj.x += subDx;
+            obj.y += subDy;
+            obj.sliding = true;
+            continue;
+          }
+
+          const res = HillsidePaddy.CollisionSystem.resolveObjectMovement(
+            this,
+            obj,
+            obj.x + subDx,
+            obj.y + subDy
+          );
+          if (res.x !== obj.x || res.y !== obj.y) {
+            obj.x = res.x;
+            obj.y = res.y;
+            obj.sliding = true;
+          }
+          if (res.blocked) {
+            break;
+          }
+        }
+      }
+    }
+
     _updatePlayer(dtSeconds) {
       const p = this.player;
+      const gVec =
+        HillsidePaddy.GRAVITY_VECTORS[this.gravityDirection] || { x: 0, y: 1 };
+
       let moveDx = p.inputVx;
       let moveDy = p.inputVy;
+      let hasManualInput = false;
 
       if (moveDx !== 0 || moveDy !== 0) {
         const len = Math.hypot(moveDx, moveDy);
         moveDx /= len;
         moveDy /= len;
+        hasManualInput = true;
       } else if (p.targetPos) {
         const dx = p.targetPos.x - p.x;
         const dy = p.targetPos.y - p.y;
@@ -374,18 +509,40 @@
         if (dist <= 6) {
           p.targetPos = null;
           p.moving = false;
-          return false;
+        } else {
+          moveDx = dx / dist;
+          moveDy = dy / dist;
+          hasManualInput = true;
         }
-        moveDx = dx / dist;
-        moveDy = dy / dist;
-      } else {
+      }
+
+      // Gravity surge gently nudges the player during a gravity shift without trapping
+      const surgeScale =
+        this.gravityShiftTimer > 0
+          ? 64 * (this.gravityShiftTimer / this.gravityShiftDuration)
+          : 0;
+
+      if (!hasManualInput && surgeScale <= 0.5) {
         p.moving = false;
         return false;
       }
 
-      const step = p.moveSpeed * dtSeconds;
-      const desiredX = p.x + moveDx * step;
-      const desiredY = p.y + moveDy * step;
+      // Moving with gravity is slightly faster; moving against gravity has gentle resistance
+      let speedMultiplier = 1;
+      if (hasManualInput) {
+        const dot = moveDx * gVec.x + moveDy * gVec.y;
+        speedMultiplier = 1 + dot * 0.2;
+      }
+
+      const vx =
+        (hasManualInput ? moveDx * p.moveSpeed * speedMultiplier : 0) +
+        gVec.x * surgeScale;
+      const vy =
+        (hasManualInput ? moveDy * p.moveSpeed * speedMultiplier : 0) +
+        gVec.y * surgeScale;
+
+      const desiredX = p.x + vx * dtSeconds;
+      const desiredY = p.y + vy * dtSeconds;
 
       let resolved = {
         x: desiredX,
@@ -409,9 +566,11 @@
       if (movedDist > 0.15) {
         p.moving = true;
         p.walkPhase += dtSeconds * 10;
-        const targetAngle = Math.atan2(moveDy, moveDx);
-        const angleDelta = this._normalizeAngle(targetAngle - p.facing);
-        p.facing += angleDelta * Math.min(1, dtSeconds * 14);
+        if (hasManualInput) {
+          const targetAngle = Math.atan2(moveDy, moveDx);
+          const angleDelta = this._normalizeAngle(targetAngle - p.facing);
+          p.facing += angleDelta * Math.min(1, dtSeconds * 14);
+        }
       } else {
         p.moving = false;
         if (p.targetPos) {
@@ -1064,6 +1223,40 @@
         s.targetFacing = s.facing;
       }
 
+      const movableObjects = [
+        {
+          id: 'crate-1',
+          x: 145,
+          y: 206,
+          radius: 14,
+          sliding: false,
+        },
+        {
+          id: 'crate-2',
+          x: 815,
+          y: 206,
+          radius: 14,
+          sliding: false,
+        },
+        {
+          id: 'crate-3',
+          x: 775,
+          y: 550,
+          radius: 14,
+          sliding: false,
+        },
+      ];
+
+      if (id >= 2) {
+        movableObjects.push({
+          id: 'crate-4',
+          x: 155,
+          y: 412,
+          radius: 14,
+          sliding: false,
+        });
+      }
+
       const player = {
         x: 215,
         y: 184,
@@ -1086,6 +1279,7 @@
         prismStalks,
         periscopes,
         sentries,
+        movableObjects,
         player,
       };
     }

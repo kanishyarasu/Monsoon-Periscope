@@ -29,6 +29,25 @@
   });
 
   /**
+   * 90-degree clockwise gravity cycle order and unit vectors.
+   */
+  HillsidePaddy.GRAVITY_ORDER = Object.freeze([
+    HillsidePaddy.GRAVITY_DIRECTIONS.DOWN,
+    HillsidePaddy.GRAVITY_DIRECTIONS.LEFT,
+    HillsidePaddy.GRAVITY_DIRECTIONS.UP,
+    HillsidePaddy.GRAVITY_DIRECTIONS.RIGHT,
+  ]);
+
+  HillsidePaddy.GRAVITY_VECTORS = Object.freeze({
+    DOWN: Object.freeze({ x: 0, y: 1 }),
+    LEFT: Object.freeze({ x: -1, y: 0 }),
+    UP: Object.freeze({ x: 0, y: -1 }),
+    RIGHT: Object.freeze({ x: 1, y: 0 }),
+  });
+
+  HillsidePaddy.ACTIONS_PER_GRAVITY_SHIFT = 5;
+
+  /**
    * Human-readable labels for each gravity direction.
    */
   HillsidePaddy.GRAVITY_LABELS = Object.freeze({

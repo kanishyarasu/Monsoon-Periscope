@@ -17,6 +17,7 @@
       this._moves = 0;
       this._waterLevel = 0;
       this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
+      this._gravityShiftCount = 0;
       this._soundEnabled = true;
       this._detection = this._createEmptyDetection();
       this._gameOverReason = '';
@@ -54,6 +55,10 @@
       return this._gravityDirection;
     }
 
+    get gravityShiftCount() {
+      return this._gravityShiftCount;
+    }
+
     get soundEnabled() {
       return this._soundEnabled;
     }
@@ -66,6 +71,13 @@
      * Returns the full state snapshot consumed by UI and renderers.
      */
     getSnapshot(previousState = this._state) {
+      const interval = HillsidePaddy.ACTIONS_PER_GRAVITY_SHIFT || 5;
+      const order = HillsidePaddy.GRAVITY_ORDER;
+      const mod = this._moves % interval;
+      const actionsUntilGravityShift = interval - mod;
+      const nextGravityDirection =
+        order[(this._gravityShiftCount + 1) % order.length];
+
       return {
         state: this._state,
         previousState,
@@ -76,6 +88,12 @@
         moves: this._moves,
         waterLevel: this._waterLevel,
         gravityDirection: this._gravityDirection,
+        gravityShiftCount: this._gravityShiftCount,
+        actionsUntilGravityShift,
+        nextGravityDirection,
+        gravityWarning:
+          this._state === HillsidePaddy.GAME_STATES.PLAYING &&
+          actionsUntilGravityShift === 1,
         soundEnabled: this._soundEnabled,
         detection: this._detection,
         gameOverReason: this._gameOverReason,
@@ -163,15 +181,36 @@
 
     /**
      * Increments the HUD action counter by 1 during active play.
-     * @returns {boolean} true if recorded
+     * Rotates gravity 90 degrees clockwise after every 5 actions without resetting actions.
+     * @returns {{recorded: boolean, gravityShifted: boolean, gravityDirection: string}}
      */
     recordAction() {
       if (this._state !== HillsidePaddy.GAME_STATES.PLAYING) {
-        return false;
+        return {
+          recorded: false,
+          gravityShifted: false,
+          gravityDirection: this._gravityDirection,
+        };
       }
+
       this._moves += 1;
+
+      const interval = HillsidePaddy.ACTIONS_PER_GRAVITY_SHIFT || 5;
+      let gravityShifted = false;
+      if (this._moves > 0 && this._moves % interval === 0) {
+        const order = HillsidePaddy.GRAVITY_ORDER;
+        this._gravityShiftCount += 1;
+        this._gravityDirection =
+          order[this._gravityShiftCount % order.length];
+        gravityShifted = true;
+      }
+
       this._emit(this._state);
-      return true;
+      return {
+        recorded: true,
+        gravityShifted,
+        gravityDirection: this._gravityDirection,
+      };
     }
 
     /**
@@ -291,6 +330,7 @@
       this._moves = 0;
       this._waterLevel = 0;
       this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
+      this._gravityShiftCount = 0;
       this._detection = this._createEmptyDetection();
       this._gameOverReason = '';
     }

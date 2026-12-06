@@ -111,6 +111,11 @@
         this.board.loadLevel(snapshot.levelConfig);
         this.stateManager.setDetectionState(this.board.getDetectionSummary());
       }
+
+      this.board.setGravityWarning(
+        snapshot.gravityWarning,
+        snapshot.nextGravityDirection
+      );
     }
 
     _handlePointerMove(event) {
@@ -149,8 +154,7 @@
       const result = this.board.handlePointerDown(point.x, point.y);
       if (result && result.rotated) {
         this.sound.playPrismRotate();
-        this.stateManager.recordAction();
-        this.stateManager.setDetectionState(this.board.getDetectionSummary());
+        this._recordPlayerAction();
       }
     }
 
@@ -221,9 +225,28 @@
         const result = this.board.rotateSelectedPrism();
         if (result && result.rotated) {
           this.sound.playPrismRotate();
-          this.stateManager.recordAction();
-          this.stateManager.setDetectionState(this.board.getDetectionSummary());
+          this._recordPlayerAction();
         }
+      }
+    }
+
+    _recordPlayerAction() {
+      const actionResult = this.stateManager.recordAction();
+      const snapshot = this.stateManager.getSnapshot();
+      this.stateManager.setDetectionState(this.board.getDetectionSummary());
+
+      this.board.setGravityWarning(
+        snapshot.gravityWarning,
+        snapshot.nextGravityDirection
+      );
+
+      if (actionResult && actionResult.gravityShifted) {
+        this.sound.playGravityShift();
+        this.board.applyGravityShift(
+          snapshot.gravityDirection,
+          snapshot.gravityShiftCount,
+          snapshot.nextGravityDirection
+        );
       }
     }
 

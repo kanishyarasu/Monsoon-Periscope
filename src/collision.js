@@ -91,6 +91,24 @@
         }
       }
 
+      // Resolve against movable sluice crates
+      const movables = board.movableObjects || [];
+      for (let i = 0; i < movables.length; i += 1) {
+        const obj = movables[i];
+        const pushed = this._pushOutCircle(
+          nextX,
+          nextY,
+          r,
+          obj.x,
+          obj.y,
+          (obj.radius || 14) + 1
+        );
+        if (pushed.hit) {
+          nextX = pushed.x;
+          nextY = pushed.y;
+        }
+      }
+
       // Prevent crossing paths currently occupied by patrolling sentries
       const sentries = board.sentries || [];
       for (let i = 0; i < sentries.length; i += 1) {
@@ -153,6 +171,96 @@
         blockedByPatrol,
         blockedByObstacle,
       };
+    }
+
+    /**
+     * Resolves a gravity-driven movable object's step without leaving walkable bounds
+     * or overlapping obstacles, structures, sentries, other crates, or the player.
+     * @param {HillsidePaddy.GameBoard} board
+     * @param {{id: string, x: number, y: number, radius: number}} obj
+     * @param {number} desiredX
+     * @param {number} desiredY
+     * @returns {{x: number, y: number, blocked: boolean}}
+     */
+    static resolveObjectMovement(board, obj, desiredX, desiredY) {
+      const r = obj.radius || 14;
+      let nextX = desiredX;
+      let nextY = desiredY;
+      let blocked = false;
+
+      if (!this.isPointWalkable(board, nextX, nextY, r + 2)) {
+        const canX = this.isPointWalkable(board, nextX, obj.y, r + 2);
+        const canY = this.isPointWalkable(board, obj.x, nextY, r + 2);
+        if (canX && !canY) {
+          nextY = obj.y;
+          blocked = true;
+        } else if (canY && !canX) {
+          nextX = obj.x;
+          blocked = true;
+        } else {
+          return { x: obj.x, y: obj.y, blocked: true };
+        }
+      }
+
+      const colliders = [];
+
+      const obstacles = board.obstacles || [];
+      for (let i = 0; i < obstacles.length; i += 1) {
+        colliders.push({
+          x: obstacles[i].x,
+          y: obstacles[i].y,
+          radius: (obstacles[i].radius || 18) + 2,
+        });
+      }
+
+      const prisms = board.prismStalks || [];
+      for (let i = 0; i < prisms.length; i += 1) {
+        colliders.push({ x: prisms[i].x, y: prisms[i].y, radius: 17 });
+      }
+
+      const periscopes = board.periscopes || [];
+      for (let i = 0; i < periscopes.length; i += 1) {
+        colliders.push({ x: periscopes[i].x, y: periscopes[i].y, radius: 19 });
+      }
+
+      const sentries = board.sentries || [];
+      for (let i = 0; i < sentries.length; i += 1) {
+        colliders.push({
+          x: sentries[i].x,
+          y: sentries[i].y,
+          radius: (sentries[i].radius || 17) + 4,
+        });
+      }
+
+      const movables = board.movableObjects || [];
+      for (let i = 0; i < movables.length; i += 1) {
+        if (movables[i].id !== obj.id) {
+          colliders.push({
+            x: movables[i].x,
+            y: movables[i].y,
+            radius: (movables[i].radius || 14) + 2,
+          });
+        }
+      }
+
+      if (board.player) {
+        colliders.push({
+          x: board.player.x,
+          y: board.player.y,
+          radius: (board.player.radius || 13) + 2,
+        });
+      }
+
+      for (let i = 0; i < colliders.length; i += 1) {
+        const c = colliders[i];
+        const dist = Math.hypot(nextX - c.x, nextY - c.y);
+        if (dist < r + c.radius) {
+          // Stop cleanly before overlapping rather than snapping into a wall or player
+          return { x: obj.x, y: obj.y, blocked: true };
+        }
+      }
+
+      return { x: nextX, y: nextY, blocked };
     }
 
     /**

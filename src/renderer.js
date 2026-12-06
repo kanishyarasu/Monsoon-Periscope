@@ -162,6 +162,7 @@
         this._drawBoardTerraces(ctx, board);
         this._drawSluiceGates(ctx, board);
         this._drawObstacles(ctx, board);
+        this._drawMovableObjects(ctx, board);
         this._drawPrismPeriscopeLinks(ctx, board);
         this._drawVisionRays(ctx, board);
         this._drawSentries(ctx, board);
@@ -170,12 +171,13 @@
         this._drawPlayer(ctx, board);
         this._drawDetectionAlert(ctx, board);
         this._drawRotationEffects(ctx, board);
+        this._drawGravityWarning(ctx, gameState, board);
 
         ctx.restore();
       }
 
       // Foreground monsoon rain over the entire stage
-      this._drawRain(ctx, w, h, levelConfig);
+      this._drawRain(ctx, w, h, levelConfig, board);
 
       ctx.restore();
     }
@@ -277,11 +279,19 @@
 
         // Animated water ripple ring inside terrace
         const rippleShift = Math.sin(board.ambientTime * 1.6 + i) * 3;
-        ctx.strokeStyle = 'rgba(191, 232, 242, 0.2)';
-        ctx.lineWidth = 1.5;
+        // Animated water ripple streaks flowing along the active gravity vector
+        const gVec = board.gravityVec || { x: 0, y: 1 };
+        const rippleShift = Math.sin(board.ambientTime * 1.6 + i) * 3;
+        const driftX = ((board.flowOffset * 0.45 * gVec.x) % 36);
+        const driftY = ((board.flowOffset * 0.45 * gVec.y) % 24);
+        ctx.strokeStyle = 'rgba(191, 232, 242, 0.24)';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(t.x + 28, t.y + 26 + rippleShift);
-        ctx.lineTo(t.x + Math.min(115, t.width * 0.42), t.y + 26 + rippleShift);
+        ctx.moveTo(t.x + 28 + driftX * 0.4, t.y + 28 + rippleShift + driftY * 0.35);
+        ctx.lineTo(
+          t.x + Math.min(115, t.width * 0.42) + driftX * 0.4,
+          t.y + 28 + rippleShift + driftY * 0.35
+        );
         ctx.stroke();
 
         // Raised earthen bund border
@@ -351,13 +361,26 @@
         this._tracePolyline(ctx, ch.points);
         ctx.stroke();
 
-        // Animated monsoon runoff streaks
-        ctx.strokeStyle = 'rgba(205, 242, 250, 0.65)';
+        // Animated monsoon runoff streaks aligned with active gravity flow
+        const gVec = board.gravityVec || { x: 0, y: 1 };
+        ctx.strokeStyle = 'rgba(205, 242, 250, 0.7)';
         ctx.lineWidth = 3;
         ctx.setLineDash([14, 18]);
-        ctx.lineDashOffset = -board.flowOffset * ch.flowSpeed;
-        this._tracePolyline(ctx, ch.points);
-        ctx.stroke();
+
+        for (let s = 0; s < ch.points.length - 1; s += 1) {
+          const p0 = ch.points[s];
+          const p1 = ch.points[s + 1];
+          const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+          const dot = ((p1.x - p0.x) / segLen) * gVec.x + ((p1.y - p0.y) / segLen) * gVec.y;
+          const flowSign = dot >= -0.15 ? 1 : -1;
+          const flowBoost = 0.65 + Math.abs(dot) * 0.75;
+          ctx.lineDashOffset = -board.flowOffset * ch.flowSpeed * flowBoost * flowSign;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
 
         ctx.restore();
       }
@@ -1105,6 +1128,125 @@
       ctx.restore();
     }
 
+    _drawMovableObjects(ctx, board) {
+      const movables = board.movableObjects || [];
+      if (movables.length === 0) {
+        return;
+      }
+
+      const nextVec =
+        HillsidePaddy.GRAVITY_VECTORS[board.nextGravityDirection] || { x: 0, y: 1 };
+
+      for (let i = 0; i < movables.length; i += 1) {
+        const obj = movables[i];
+        const r = obj.radius || 14;
+
+        ctx.save();
+        ctx.translate(obj.x, obj.y);
+
+        // Water wake ring when sliding under gravity
+        if (obj.sliding) {
+          ctx.strokeStyle = 'rgba(140, 232, 255, 0.6)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Shadow & floating bamboo drift crate
+        ctx.fillStyle = 'rgba(10, 12, 9, 0.34)';
+        this._roundRect(ctx, -r + 2, -r + 4, r * 2, r * 2, 6);
+        ctx.fill();
+
+        ctx.fillStyle = obj.sliding ? '#b8905e' : '#9c7448';
+        ctx.strokeStyle = obj.sliding ? '#bfe8f2' : '#f5f0e1';
+        ctx.lineWidth = 1.8;
+        this._roundRect(ctx, -r, -r, r * 2, r * 2, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        // Bamboo slat cross details
+        ctx.strokeStyle = '#5a402a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-r + 4, -4);
+        ctx.lineTo(r - 4, -4);
+        ctx.moveTo(-r + 4, 4);
+        ctx.lineTo(r - 4, 4);
+        ctx.stroke();
+
+        // Pre-shift directional hint arrow on each crate when 1 action remains
+        if (board.gravityWarning) {
+          const hintDist = r + 9;
+          const hx = nextVec.x * hintDist;
+          const hy = nextVec.y * hintDist;
+          const angle = Math.atan2(nextVec.y, nextVec.x);
+
+          ctx.save();
+          ctx.translate(hx, hy);
+          ctx.rotate(angle);
+          ctx.fillStyle = '#ffd089';
+          ctx.beginPath();
+          ctx.moveTo(6, 0);
+          ctx.lineTo(-4, -4.5);
+          ctx.lineTo(-4, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    _drawGravityWarning(ctx, gameState, board) {
+      if (
+        gameState !== HillsidePaddy.GAME_STATES.PLAYING ||
+        !board.gravityWarning
+      ) {
+        return;
+      }
+
+      const nextLabel =
+        (HillsidePaddy.GRAVITY_LABELS &&
+          HillsidePaddy.GRAVITY_LABELS[board.nextGravityDirection]) ||
+        board.nextGravityDirection;
+      const pulse = 0.55 + Math.sin(board.ambientTime * 6.5) * 0.35;
+
+      ctx.save();
+
+      // Subtle warm amber border glow warning
+      ctx.strokeStyle = `rgba(255, 196, 108, ${pulse * 0.42})`;
+      ctx.lineWidth = 4;
+      this._roundRect(ctx, 18, 18, 1244, 684, 18);
+      ctx.stroke();
+
+      // Clean top-center warning pill
+      const boxW = 310;
+      const boxH = 30;
+      const boxX = (1280 - boxW) * 0.5;
+      const boxY = 24;
+
+      ctx.fillStyle = 'rgba(42, 30, 18, 0.9)';
+      ctx.strokeStyle = `rgba(255, 208, 137, ${0.65 + pulse * 0.3})`;
+      ctx.lineWidth = 1.6;
+      this._roundRect(ctx, boxX, boxY, boxW, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd089';
+      ctx.font = '700 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `GRAVITY SHIFT NEXT ACTION \u2192 ${nextLabel.toUpperCase()}`,
+        640,
+        boxY + boxH * 0.5
+      );
+
+      ctx.restore();
+    }
+
     _drawRotationEffects(ctx, board) {
       for (let i = 0; i < board.rotationEffects.length; i += 1) {
         const fx = board.rotationEffects[i];
@@ -1133,12 +1275,13 @@
       }
     }
 
-    _drawRain(ctx, w, h, levelConfig) {
+    _drawRain(ctx, w, h, levelConfig, board) {
       const intensity = levelConfig ? levelConfig.rainIntensity : 0.35;
       const activeDrops = Math.max(
         18,
         Math.floor(this._rainDrops.length * (0.4 + intensity * 0.6))
       );
+      const gVec = board && board.gravityVec ? board.gravityVec : { x: 0, y: 1 };
 
       ctx.lineWidth = 1.2;
       ctx.lineCap = 'round';
@@ -1147,8 +1290,8 @@
         const drop = this._rainDrops[i];
         const x = drop.x * w;
         const y = drop.y * h;
-        const dx = -drop.length * 0.22;
-        const dy = drop.length;
+        const dx = gVec.x * drop.length * 0.55 - drop.length * 0.16;
+        const dy = gVec.y * drop.length * 0.7 + drop.length * 0.3;
 
         ctx.strokeStyle = `rgba(218, 238, 234, ${drop.alpha})`;
         ctx.beginPath();

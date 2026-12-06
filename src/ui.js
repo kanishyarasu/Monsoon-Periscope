@@ -25,8 +25,10 @@
       this.hudWaterValue = document.getElementById('hud-water-value');
       this.hudWaterFill = document.getElementById('hud-water-fill');
       this.hudWaterMeter = document.querySelector('.water-meter');
+      this.hudGravityCard = document.getElementById('hud-gravity-card');
       this.hudGravityBadge = document.getElementById('hud-gravity-badge');
       this.hudGravityLabel = document.getElementById('hud-gravity-label');
+      this.hudGravityCountdown = document.getElementById('hud-gravity-countdown');
 
       // Toolbar buttons & icons
       this.btnHudPause = document.getElementById('btn-hud-pause');
@@ -67,7 +69,9 @@
 
       this._unsubscribe = null;
       this._lastRenderedMoves = 0;
+      this._lastGravityShiftCount = 0;
       this._pulseTimeoutId = null;
+      this._gravityPulseTimeoutId = null;
       this._onKeyDown = (event) => this._handleKeyDown(event);
     }
 
@@ -90,6 +94,10 @@
         global.clearTimeout(this._pulseTimeoutId);
         this._pulseTimeoutId = null;
       }
+      if (this._gravityPulseTimeoutId !== null) {
+        global.clearTimeout(this._gravityPulseTimeoutId);
+        this._gravityPulseTimeoutId = null;
+      }
       global.removeEventListener('keydown', this._onKeyDown);
     }
 
@@ -107,6 +115,9 @@
         moves,
         waterLevel,
         gravityDirection,
+        gravityShiftCount = 0,
+        actionsUntilGravityShift = 5,
+        gravityWarning = false,
         soundEnabled,
         gameOverReason,
       } = snapshot;
@@ -145,12 +156,37 @@
         this.hudWaterMeter.setAttribute('aria-valuenow', String(waterLevel));
       }
 
-      // Sync Gravity Direction indicator
+      // Sync Gravity Direction indicator, cumulative clockwise rotation, and shift warning
       if (this.hudGravityBadge) {
         this.hudGravityBadge.dataset.direction = gravityDirection;
+        this.hudGravityBadge.style.transform = `rotate(${gravityShiftCount * 90}deg)`;
       }
       this.hudGravityLabel.textContent =
         GRAVITY_LABELS[gravityDirection] || 'Down';
+
+      if (this.hudGravityCountdown) {
+        this.hudGravityCountdown.textContent = gravityWarning
+          ? 'Shift next!'
+          : `${actionsUntilGravityShift} left`;
+      }
+      if (this.hudGravityCard) {
+        this.hudGravityCard.classList.toggle('is-warning', Boolean(gravityWarning));
+        if (gravityShiftCount > this._lastGravityShiftCount) {
+          this.hudGravityCard.classList.remove('is-shifted');
+          void this.hudGravityCard.offsetWidth;
+          this.hudGravityCard.classList.add('is-shifted');
+          if (this._gravityPulseTimeoutId !== null) {
+            global.clearTimeout(this._gravityPulseTimeoutId);
+          }
+          this._gravityPulseTimeoutId = global.setTimeout(() => {
+            if (this.hudGravityCard) {
+              this.hudGravityCard.classList.remove('is-shifted');
+            }
+            this._gravityPulseTimeoutId = null;
+          }, 360);
+        }
+      }
+      this._lastGravityShiftCount = gravityShiftCount;
 
       // Sync Toolbar Controls (Pause, Restart, Sound)
       const isPlaying = state === GAME_STATES.PLAYING;

@@ -131,6 +131,37 @@
       }
     }
 
+    playGravityShift() {
+      if (!this.enabled) {
+        return;
+      }
+      const ctx = this._ensureContext();
+      if (!ctx) {
+        return;
+      }
+
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.34);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.1, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.38);
+      } catch (_) {
+        // Ignore audio errors
+      }
+    }
+
     _ensureContext() {
       if (this._ctx) {
         return this._ctx;
