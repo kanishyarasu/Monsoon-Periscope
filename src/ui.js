@@ -9,9 +9,11 @@
   class UIManager {
     /**
      * @param {HillsidePaddy.GameStateManager} stateManager
+     * @param {HillsidePaddy.SoundEffects} [sound]
      */
-    constructor(stateManager) {
+    constructor(stateManager, sound = null) {
       this.stateManager = stateManager;
+      this.sound = sound;
 
       this.appShell = document.getElementById('app');
 
@@ -45,6 +47,13 @@
       this.labelHudSound = document.getElementById('label-hud-sound');
       this.iconSoundOn = document.getElementById('icon-sound-on');
       this.iconSoundOff = document.getElementById('icon-sound-off');
+
+      this.btnHudAudioMenu = document.getElementById('btn-hud-audio-menu');
+      this.audioPopover = document.getElementById('audio-popover');
+      this.sliderMusicVolume = document.getElementById('slider-music-volume');
+      this.valueMusicVolume = document.getElementById('value-music-volume');
+      this.sliderSfxVolume = document.getElementById('slider-sfx-volume');
+      this.valueSfxVolume = document.getElementById('value-sfx-volume');
 
       // Overlay containers
       this.overlays = {
@@ -92,6 +101,7 @@
       this._pulseTimeoutId = null;
       this._gravityPulseTimeoutId = null;
       this._onKeyDown = (event) => this._handleKeyDown(event);
+      this._onDocumentClick = (event) => this._handleDocumentClick(event);
     }
 
     init() {
@@ -126,6 +136,7 @@
         this._scoreAnimRaf = null;
       }
       global.removeEventListener('keydown', this._onKeyDown);
+      document.removeEventListener('click', this._onDocumentClick);
     }
 
     /**
@@ -152,6 +163,8 @@
         actionsUntilGravityShift = 5,
         gravityWarning = false,
         soundEnabled,
+        musicVolume = 0.45,
+        sfxVolume = 0.7,
         gameOverReason,
         lastPenalty,
         lastCompletion,
@@ -258,6 +271,21 @@
       this.labelHudSound.textContent = soundEnabled ? 'Sound' : 'Muted';
       this.iconSoundOn.hidden = !soundEnabled;
       this.iconSoundOff.hidden = soundEnabled;
+
+      const musicPct = Math.round(Math.max(0, Math.min(1, musicVolume)) * 100);
+      const sfxPct = Math.round(Math.max(0, Math.min(1, sfxVolume)) * 100);
+      if (this.sliderMusicVolume) {
+        this.sliderMusicVolume.value = String(musicPct);
+      }
+      if (this.valueMusicVolume) {
+        this.valueMusicVolume.textContent = `${musicPct}%`;
+      }
+      if (this.sliderSfxVolume) {
+        this.sliderSfxVolume.value = String(sfxPct);
+      }
+      if (this.valueSfxVolume) {
+        this.valueSfxVolume.textContent = `${sfxPct}%`;
+      }
 
       // Sync Overlays with smooth transitions & screen-reader visibility
       Object.entries(this.overlays).forEach(([overlayState, element]) => {
@@ -448,6 +476,7 @@
           dot.textContent = String(i);
           dot.title = `Level ${i}: ${HillsidePaddy.getLevelConfig(i).name}`;
           dot.addEventListener('click', () => {
+            this._playClickSound();
             this.stateManager.selectUnlockedLevel(i);
           });
           this.menuLevelDots.appendChild(dot);
@@ -491,12 +520,45 @@
       });
     }
 
+    _playClickSound() {
+      if (!this.sound) {
+        return;
+      }
+      this.sound.unlock();
+      this.sound.playButtonClick();
+    }
+
+    _setAudioPopoverOpen(isOpen) {
+      if (!this.audioPopover || !this.btnHudAudioMenu) {
+        return;
+      }
+      this.audioPopover.hidden = !isOpen;
+      this.btnHudAudioMenu.setAttribute('aria-expanded', String(isOpen));
+      this.btnHudAudioMenu.classList.toggle('is-active', isOpen);
+    }
+
+    _handleDocumentClick(event) {
+      if (!this.audioPopover || this.audioPopover.hidden) {
+        return;
+      }
+      if (
+        event.target &&
+        typeof event.target.closest === 'function' &&
+        event.target.closest('.audio-menu-anchor')
+      ) {
+        return;
+      }
+      this._setAudioPopoverOpen(false);
+    }
+
     _bindEvents() {
       this.btnPlay.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.startGame(this.stateManager.currentLevel);
       });
 
       this.btnHudPause.addEventListener('click', () => {
+        this._playClickSound();
         if (this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING) {
           this.stateManager.pause();
         } else if (this.stateManager.state === HillsidePaddy.GAME_STATES.PAUSED) {
@@ -505,52 +567,101 @@
       });
 
       this.btnHudRestart.addEventListener('click', () => {
+        this._playClickSound();
         if (this.stateManager.state !== HillsidePaddy.GAME_STATES.MENU) {
           this.stateManager.retryLevel();
         }
       });
 
       this.btnHudSound.addEventListener('click', () => {
+        const wasEnabled = this.stateManager.soundEnabled;
+        if (wasEnabled) {
+          this._playClickSound();
+        }
         this.stateManager.toggleSound();
+        if (!wasEnabled) {
+          this._playClickSound();
+        }
       });
 
+      if (this.btnHudAudioMenu) {
+        this.btnHudAudioMenu.addEventListener('click', (event) => {
+          event.stopPropagation();
+          this._playClickSound();
+          const willOpen = this.audioPopover ? this.audioPopover.hidden : false;
+          this._setAudioPopoverOpen(willOpen);
+        });
+      }
+
+      if (this.sliderMusicVolume) {
+        this.sliderMusicVolume.addEventListener('input', (event) => {
+          if (this.sound) {
+            this.sound.unlock();
+          }
+          const val = Number(event.target.value) / 100;
+          this.stateManager.setMusicVolume(val);
+        });
+      }
+
+      if (this.sliderSfxVolume) {
+        this.sliderSfxVolume.addEventListener('input', (event) => {
+          if (this.sound) {
+            this.sound.unlock();
+          }
+          const val = Number(event.target.value) / 100;
+          this.stateManager.setSfxVolume(val);
+        });
+        this.sliderSfxVolume.addEventListener('change', () => {
+          this._playClickSound();
+        });
+      }
+
       this.btnResume.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.resume();
       });
 
       if (this.btnPausedRestart) {
         this.btnPausedRestart.addEventListener('click', () => {
+          this._playClickSound();
           this.stateManager.retryLevel();
         });
       }
 
       this.btnPausedMenu.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.returnToMenu();
       });
 
       this.btnNextLevel.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.nextLevel();
       });
 
       if (this.btnReplayLevel) {
         this.btnReplayLevel.addEventListener('click', () => {
+          this._playClickSound();
           this.stateManager.retryLevel();
         });
       }
 
       this.btnCompleteMenu.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.returnToMenu();
       });
 
       this.btnRetry.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.retryLevel();
       });
 
       this.btnGameOverMenu.addEventListener('click', () => {
+        this._playClickSound();
         this.stateManager.returnToMenu();
       });
 
       global.addEventListener('keydown', this._onKeyDown);
+      document.addEventListener('click', this._onDocumentClick);
     }
 
     _handleKeyDown(event) {

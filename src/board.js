@@ -210,9 +210,10 @@
 
     recomputeVision(snapVisuals = false) {
       if (!HillsidePaddy.VisionSystem) {
-        return;
+        return { periscopeActivated: false };
       }
 
+      const prevScopeActive = this.periscopes.some((s) => s.active);
       const prevDetected = new Set();
       for (let i = 0; i < this.corridors.length; i += 1) {
         if (this.corridors[i].detected) {
@@ -225,10 +226,15 @@
       this.visionImpacts = result.impacts;
       this.visionSummary = result.summary;
 
+      let anyScopeActive = false;
       for (let i = 0; i < this.periscopes.length; i += 1) {
         const scope = this.periscopes[i];
         scope.active = result.summary.hiddenCorridorsRevealed > 0;
+        if (scope.active) {
+          anyScopeActive = true;
+        }
       }
+      const periscopeActivated = !snapVisuals && !prevScopeActive && anyScopeActive;
 
       for (let i = 0; i < this.corridors.length; i += 1) {
         const c = this.corridors[i];
@@ -258,6 +264,8 @@
           });
         }
       }
+
+      return { periscopeActivated };
     }
 
     /**
@@ -372,7 +380,11 @@
         }
       }
 
-      let waterOutcome = { overflowCritical: false, newlyOverflowed: false };
+      let waterOutcome = {
+        overflowCritical: false,
+        newlyOverflowed: false,
+        newlySplashed: false,
+      };
       if (HillsidePaddy.WaterSystem) {
         waterOutcome = HillsidePaddy.WaterSystem.update(
           this,
@@ -386,6 +398,9 @@
         return {
           detected: false,
           overflowCritical: true,
+          newlyOverflowed: Boolean(waterOutcome.newlyOverflowed),
+          newlySplashed: Boolean(waterOutcome.newlySplashed),
+          periscopeActivated: false,
           levelCompleted: false,
           blockedBump: playerMoveResult.blockedBump,
           playerMoved: playerMoveResult,
@@ -393,7 +408,7 @@
         };
       }
 
-      this.recomputeVision(false);
+      const visionOutcome = this.recomputeVision(false);
       this._evaluateObjectives();
 
       if (
@@ -456,6 +471,9 @@
       return {
         detected: detectionResult.detected,
         overflowCritical: false,
+        newlyOverflowed: Boolean(waterOutcome.newlyOverflowed),
+        newlySplashed: Boolean(waterOutcome.newlySplashed),
+        periscopeActivated: Boolean(visionOutcome && visionOutcome.periscopeActivated),
         levelCompleted,
         blockedBump: playerMoveResult.blockedBump,
         playerMoved: playerMoveResult,
@@ -812,6 +830,7 @@
             invalidMove: false,
             prismId: res.prismId,
             periscopeId: res.periscopeId,
+            periscopeActivated: Boolean(res.periscopeActivated),
             sluiceId: null,
           };
         }
@@ -916,12 +935,15 @@
       });
 
       const scope = this._updatePeriscopeFromPrism(prism);
-      this.recomputeVision(false);
+      const visionOutcome = this.recomputeVision(false);
 
       return {
         rotated: true,
         prismId: prism.id,
         periscopeId: scope ? scope.id : null,
+        periscopeActivated: Boolean(
+          visionOutcome && visionOutcome.periscopeActivated
+        ),
       };
     }
 

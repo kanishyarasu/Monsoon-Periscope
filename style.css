@@ -526,6 +526,60 @@ body {
   display: none;
 }
 
+.toolbar-btn-icon {
+  padding: 7px 9px;
+}
+
+.audio-menu-anchor {
+  position: relative;
+}
+
+.audio-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 220px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-earth);
+  background: linear-gradient(165deg, rgba(31, 46, 33, 0.98), rgba(20, 31, 22, 0.98));
+  box-shadow: 0 14px 32px rgba(8, 12, 8, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  z-index: 40;
+}
+
+.audio-popover[hidden] {
+  display: none;
+}
+
+.audio-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.audio-slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--cream-soft);
+}
+
+.audio-slider-value {
+  color: var(--water-mist);
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-slider {
+  width: 100%;
+  accent-color: var(--water-bright);
+  cursor: pointer;
+}
+
 /* ==========================================================================
    Separate Game Canvas Section
    ========================================================================== */

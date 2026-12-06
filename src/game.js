@@ -21,7 +21,7 @@
       this.sound = new HillsidePaddy.SoundEffects();
       this.board = new HillsidePaddy.GameBoard();
       this.renderer = new HillsidePaddy.CanvasRenderer(canvas, canvasWrapper);
-      this.ui = new HillsidePaddy.UIManager(this.stateManager);
+      this.ui = new HillsidePaddy.UIManager(this.stateManager, this.sound);
 
       this._rafId = null;
       this._lastTimestamp = 0;
@@ -36,6 +36,15 @@
       this._onKeyDown = (event) => this._handleKeyDown(event);
       this._onKeyUp = (event) => this._handleKeyUp(event);
       this._onBlur = () => this._clearMovementKeys();
+      this._onVisibilityChange = () => {
+        this.sound.setDocumentHidden(Boolean(document.hidden));
+        if (document.hidden) {
+          this._clearMovementKeys();
+        }
+      };
+      this._onFirstGesture = () => {
+        this.sound.unlock();
+      };
     }
 
     /**
@@ -46,7 +55,7 @@
       this.ui.init();
 
       const snapshot = this.stateManager.getSnapshot();
-      this.sound.setEnabled(snapshot.soundEnabled);
+      this._syncAudioWithSnapshot(snapshot);
       this.board.loadLevel(this.stateManager.levelConfig);
       this._loadedRunId = snapshot.runId;
       this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
@@ -62,6 +71,9 @@
       global.addEventListener('keydown', this._onKeyDown);
       global.addEventListener('keyup', this._onKeyUp);
       global.addEventListener('blur', this._onBlur);
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+      document.addEventListener('pointerdown', this._onFirstGesture, { once: true });
+      document.addEventListener('keydown', this._onFirstGesture, { once: true });
 
       this._lastTimestamp = global.performance.now();
       this._rafId = global.requestAnimationFrame(this._tick);
@@ -85,9 +97,30 @@
       global.removeEventListener('keydown', this._onKeyDown);
       global.removeEventListener('keyup', this._onKeyUp);
       global.removeEventListener('blur', this._onBlur);
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+      document.removeEventListener('pointerdown', this._onFirstGesture);
+      document.removeEventListener('keydown', this._onFirstGesture);
 
+      this.sound.destroy();
       this.renderer.destroy();
       this.ui.destroy();
+    }
+
+    _syncAudioWithSnapshot(snapshot) {
+      const { GAME_STATES } = HillsidePaddy;
+      this.sound.setEnabled(snapshot.soundEnabled);
+      this.sound.setVolumes({
+        musicVolume: snapshot.musicVolume,
+        sfxVolume: snapshot.sfxVolume,
+      });
+      this.sound.setPaused(snapshot.state === GAME_STATES.PAUSED);
+      this.sound.setMusicActive(
+        snapshot.state === GAME_STATES.PLAYING ||
+          snapshot.state === GAME_STATES.MENU
+      );
+      if (snapshot.state !== GAME_STATES.PLAYING) {
+        this.sound.setWaterFlowLevel(0, false);
+      }
     }
 
     _isInteractiveState() {
@@ -96,7 +129,7 @@
 
     _handleStateChange(snapshot) {
       const { GAME_STATES } = HillsidePaddy;
-      this.sound.setEnabled(snapshot.soundEnabled);
+      this._syncAudioWithSnapshot(snapshot);
 
       if (snapshot.state !== GAME_STATES.PLAYING) {
         this.board.clearHover();
@@ -155,7 +188,14 @@
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
       const result = this.board.handlePointerDown(point.x, point.y);
       if (result && result.rotated) {
-        this.sound.playPrismRotate();
+        if (result.sluiceId) {
+          this.sound.playSplash();
+        } else {
+          this.sound.playPrismRotate();
+        }
+        if (result.periscopeActivated) {
+          this.sound.playPeriscopeActivate();
+        }
         this._recordPlayerAction();
       } else if (result && result.invalidMove) {
         this.sound.playBlockedBump();
@@ -229,6 +269,9 @@
         const result = this.board.rotateSelectedPrism();
         if (result && result.rotated) {
           this.sound.playPrismRotate();
+          if (result.periscopeActivated) {
+            this.sound.playPeriscopeActivate();
+          }
           this._recordPlayerAction();
         }
       }
@@ -319,11 +362,29 @@
         }
       }
 
+      this.sound.setWaterFlowLevel(
+        (this.board.waterLevel || 0) / 100,
+        state === HillsidePaddy.GAME_STATES.PLAYING
+      );
+
+      if (outcome && outcome.periscopeActivated) {
+        this.sound.playPeriscopeActivate();
+      }
+
+      if (outcome && outcome.newlyOverflowed) {
+        this.sound.playWaterOverflow();
+      } else if (outcome && outcome.newlySplashed) {
+        this.sound.playSplash();
+      }
+
       if (outcome && outcome.blockedBump) {
         this.sound.playBlockedBump();
       }
 
-      if (outcome && (outcome.detected || outcome.overflowCritical)) {
+      if (outcome && outcome.overflowCritical) {
+        this.sound.playWaterOverflow();
+        this.stateManager.triggerGameOver(outcome.reason);
+      } else if (outcome && outcome.detected) {
         this.sound.playDetectionAlert();
         this.stateManager.triggerGameOver(outcome.reason);
       } else if (outcome && outcome.levelCompleted) {

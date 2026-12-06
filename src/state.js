@@ -3,6 +3,7 @@
 
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
   const PROGRESS_STORAGE_KEY = 'hillside_paddy_sluices_progress_v1';
+  const AUDIO_STORAGE_KEY = 'hillside_paddy_sluices_audio_v1';
 
   /**
    * Manages canonical game states, 9-level progression, localStorage persistence, and HUD telemetry.
@@ -12,6 +13,7 @@
       const { GAME_STATES, GRAVITY_DIRECTIONS } = HillsidePaddy;
 
       const saved = this._loadProgress();
+      const savedAudio = this._loadAudioSettings();
 
       this._state = GAME_STATES.MENU;
       this._highestUnlockedLevel = saved.highestUnlockedLevel;
@@ -26,7 +28,9 @@
       this._elapsedSeconds = 0;
       this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
       this._gravityShiftCount = 0;
-      this._soundEnabled = true;
+      this._soundEnabled = savedAudio.soundEnabled;
+      this._musicVolume = savedAudio.musicVolume;
+      this._sfxVolume = savedAudio.sfxVolume;
       this._detection = this._createEmptyDetection();
       this._player = this._createEmptyPlayerState();
       this._failedAttemptsByLevel = {};
@@ -75,6 +79,14 @@
       return this._soundEnabled;
     }
 
+    get musicVolume() {
+      return this._musicVolume;
+    }
+
+    get sfxVolume() {
+      return this._sfxVolume;
+    }
+
     get detection() {
       return this._detection;
     }
@@ -116,6 +128,8 @@
           this._state === HillsidePaddy.GAME_STATES.PLAYING &&
           actionsUntilGravityShift === 1,
         soundEnabled: this._soundEnabled,
+        musicVolume: this._musicVolume,
+        sfxVolume: this._sfxVolume,
         detection: this._detection,
         player: this._player,
         gameOverReason: this._gameOverReason,
@@ -278,6 +292,27 @@
 
     toggleSound() {
       this._soundEnabled = !this._soundEnabled;
+      this._saveAudioSettings();
+      this._emit(this._state);
+    }
+
+    setMusicVolume(volume) {
+      const num = Number(volume);
+      if (!Number.isFinite(num)) {
+        return;
+      }
+      this._musicVolume = Math.max(0, Math.min(1, num));
+      this._saveAudioSettings();
+      this._emit(this._state);
+    }
+
+    setSfxVolume(volume) {
+      const num = Number(volume);
+      if (!Number.isFinite(num)) {
+        return;
+      }
+      this._sfxVolume = Math.max(0, Math.min(1, num));
+      this._saveAudioSettings();
       this._emit(this._state);
     }
 
@@ -569,6 +604,54 @@
           totalScore: this._score,
         };
         global.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_) {
+        // Ignore storage errors in restricted environments
+      }
+    }
+
+    _loadAudioSettings() {
+      const fallback = {
+        soundEnabled: true,
+        musicVolume: 0.45,
+        sfxVolume: 0.7,
+      };
+      try {
+        if (!global.localStorage) {
+          return fallback;
+        }
+        const raw = global.localStorage.getItem(AUDIO_STORAGE_KEY);
+        if (!raw) {
+          return fallback;
+        }
+        const parsed = JSON.parse(raw);
+        const musicVol = Number(parsed.musicVolume);
+        const sfxVol = Number(parsed.sfxVolume);
+        return {
+          soundEnabled:
+            typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+          musicVolume: Number.isFinite(musicVol)
+            ? Math.max(0, Math.min(1, musicVol))
+            : fallback.musicVolume,
+          sfxVolume: Number.isFinite(sfxVol)
+            ? Math.max(0, Math.min(1, sfxVol))
+            : fallback.sfxVolume,
+        };
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    _saveAudioSettings() {
+      try {
+        if (!global.localStorage) {
+          return;
+        }
+        const payload = {
+          soundEnabled: this._soundEnabled,
+          musicVolume: Math.round(this._musicVolume * 100) / 100,
+          sfxVolume: Math.round(this._sfxVolume * 100) / 100,
+        };
+        global.localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(payload));
       } catch (_) {
         // Ignore storage errors in restricted environments
       }

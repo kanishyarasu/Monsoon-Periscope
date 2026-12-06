@@ -186,9 +186,14 @@
       }
 
       // Update splash particles
-      this._updateSplashes(board, dtSeconds, gVec, gameState);
+      const newlySplashed = this._updateSplashes(
+        board,
+        dtSeconds,
+        gVec,
+        gameState
+      );
 
-      return { overflowCritical, newlyOverflowed };
+      return { overflowCritical, newlyOverflowed, newlySplashed };
     }
 
     /**
@@ -219,6 +224,7 @@
       const splashes = board.waterSplashes || (board.waterSplashes = []);
       const gates = board.sluiceGates || [];
       const channels = board.waterChannels || [];
+      let spawnedOverflowSplash = false;
 
       // Spawn gentle splashes at sluices and vigorous splashes at overflowing channels
       if (splashes.length < 56) {
@@ -256,6 +262,7 @@
                 size: 2.6 + Math.random() * 2.6,
                 overflow: true,
               });
+              spawnedOverflowSplash = true;
             }
           }
         }
@@ -273,6 +280,8 @@
         sp.x += sp.vx * dtSeconds;
         sp.y += sp.vy * dtSeconds;
       }
+
+      return spawnedOverflowSplash;
     }
 
     static _createChannelParticles(channel, count) {
