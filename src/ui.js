@@ -173,6 +173,9 @@
       if (this.appShell) {
         this.appShell.dataset.gameState = state;
       }
+      if (state !== GAME_STATES.PLAYING && state !== GAME_STATES.MENU) {
+        this._setAudioPopoverOpen(false);
+      }
 
       // Sync HUD title & 9-level progression
       this.hudLevelName.textContent = `Terrace ${level} \u00b7 ${levelConfig.name}`;
@@ -557,7 +560,10 @@
         this.stateManager.startGame(this.stateManager.currentLevel);
       });
 
-      this.btnHudPause.addEventListener('click', () => {
+      this.btnHudPause.addEventListener('click', (event) => {
+        if (event.detail > 0) {
+          this.btnHudPause.blur();
+        }
         this._playClickSound();
         if (this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING) {
           this.stateManager.pause();
@@ -566,14 +572,20 @@
         }
       });
 
-      this.btnHudRestart.addEventListener('click', () => {
+      this.btnHudRestart.addEventListener('click', (event) => {
+        if (event.detail > 0) {
+          this.btnHudRestart.blur();
+        }
         this._playClickSound();
         if (this.stateManager.state !== HillsidePaddy.GAME_STATES.MENU) {
           this.stateManager.retryLevel();
         }
       });
 
-      this.btnHudSound.addEventListener('click', () => {
+      this.btnHudSound.addEventListener('click', (event) => {
+        if (event.detail > 0) {
+          this.btnHudSound.blur();
+        }
         const wasEnabled = this.stateManager.soundEnabled;
         if (wasEnabled) {
           this._playClickSound();
@@ -587,6 +599,9 @@
       if (this.btnHudAudioMenu) {
         this.btnHudAudioMenu.addEventListener('click', (event) => {
           event.stopPropagation();
+          if (event.detail > 0) {
+            this.btnHudAudioMenu.blur();
+          }
           this._playClickSound();
           const willOpen = this.audioPopover ? this.audioPopover.hidden : false;
           this._setAudioPopoverOpen(willOpen);
@@ -665,6 +680,10 @@
     }
 
     _handleKeyDown(event) {
+      if (event.key === 'Escape' && this.audioPopover && !this.audioPopover.hidden) {
+        this._setAudioPopoverOpen(false);
+        return;
+      }
       if (event.key === 'Escape' || event.key === 'p' || event.key === 'P') {
         if (this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING) {
           this.stateManager.pause();

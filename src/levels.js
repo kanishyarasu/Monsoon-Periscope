@@ -337,7 +337,7 @@
           obstacle('obs-3', 1080, 180, 16),
         ],
         prismStalks: [
-          prism('prism-1', 1, 280, 180, 3, 'periscope-1'),
+          prism('prism-1', 1, 280, 180, 3),
           prism('prism-2', 2, 640, 180, 1),
           prism('prism-3', 3, 960, 180, 0),
           prism('prism-4', 4, 960, 372, 2, 'periscope-2'),
@@ -406,10 +406,10 @@
           obstacle('obs-3', 775, 558, 16),
         ],
         prismStalks: [
-          prism('prism-1', 1, 490, 166, 3, 'periscope-1'),
+          prism('prism-1', 1, 490, 166, 3),
           prism('prism-2', 2, 490, 354, 1),
-          prism('prism-3', 3, 840, 354, 0),
-          prism('prism-4', 4, 840, 558, 2, 'periscope-2'),
+          prism('prism-3', 3, 840, 354, 0, 'periscope-2'),
+          prism('prism-4', 4, 840, 558, 2),
         ],
         periscopes: [
           periscope('periscope-1', 225, 166, 0),
@@ -479,9 +479,9 @@
           obstacle('obs-4', 555, 578, 16),
         ],
         prismStalks: [
-          prism('prism-1', 1, 300, 578, 1, 'periscope-1'),
+          prism('prism-1', 1, 300, 578, 1),
           prism('prism-2', 2, 300, 170, 2),
-          prism('prism-3', 3, 980, 578, 2, 'periscope-2'),
+          prism('prism-3', 3, 980, 578, 2),
           prism('prism-4', 4, 980, 170, 0),
         ],
         periscopes: [
@@ -623,17 +623,17 @@
         ],
         obstacles: [
           obstacle('obs-1', 640, 476, 18, 'c6'),
-          obstacle('obs-2', 395, 576, 16),
+          obstacle('obs-2', 395, 540, 16),
           obstacle('obs-3', 550, 376, 16),
           obstacle('obs-4', 1090, 576, 16),
           obstacle('obs-5', 890, 176, 16),
         ],
         prismStalks: [
-          prism('prism-1', 1, 310, 576, 3, 'periscope-1'),
+          prism('prism-1', 1, 310, 576, 3),
           prism('prism-2', 2, 650, 576, 1),
           prism('prism-3', 3, 960, 576, 2),
-          prism('prism-4', 4, 960, 376, 0, 'periscope-2'),
-          prism('prism-5', 5, 720, 376, 1),
+          prism('prism-4', 4, 960, 376, 0),
+          prism('prism-5', 5, 720, 376, 1, 'periscope-2'),
         ],
         periscopes: [
           periscope('periscope-1', 240, 576, 0),
@@ -714,7 +714,7 @@
           prism('prism-1', 1, 375, 180, 1, 'periscope-2'),
           prism('prism-2', 2, 610, 180, 0),
           prism('prism-3', 3, 880, 180, 3),
-          prism('prism-4', 4, 375, 376, 2, 'periscope-1'),
+          prism('prism-4', 4, 375, 376, 2),
           prism('prism-5', 5, 880, 580, 3),
         ],
         periscopes: [
