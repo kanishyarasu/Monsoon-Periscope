@@ -20,6 +20,7 @@
       this.hudLevelIndicator = document.getElementById('hud-level-indicator');
       this.hudCompletionBadge = document.getElementById('hud-completion-badge');
       this.hudLevelTrack = document.getElementById('hud-level-track');
+      this.hudScoreCard = document.getElementById('hud-score-card');
       this.hudScore = document.getElementById('hud-score');
       this.hudActionsCard = document.getElementById('hud-actions-card');
       this.hudMoves = document.getElementById('hud-moves');
@@ -59,11 +60,16 @@
       this.pausedLevelSummary = document.getElementById('paused-level-summary');
       this.levelCompleteHeading = document.getElementById('level-complete-heading');
       this.levelCompleteSummary = document.getElementById('level-complete-summary');
+      this.completeStars = document.getElementById('complete-stars');
       this.completeScore = document.getElementById('complete-score');
       this.completeActions = document.getElementById('complete-actions');
       this.completeTime = document.getElementById('complete-time');
+      this.completeBreakdown = document.getElementById('complete-breakdown');
+      this.completeTotalScore = document.getElementById('complete-total-score');
+      this.completeTotalStars = document.getElementById('complete-total-stars');
       this.gameOverHeading = document.getElementById('game-over-heading');
       this.gameOverSummary = document.getElementById('game-over-summary');
+      this.gameOverPenalty = document.getElementById('gameover-penalty');
 
       // Overlay action buttons
       this.btnPlay = document.getElementById('btn-play');
@@ -76,6 +82,10 @@
       this.btnGameOverMenu = document.getElementById('btn-gameover-menu');
 
       this._unsubscribe = null;
+      this._displayedScore = this.stateManager.score || 0;
+      this._targetScore = this._displayedScore;
+      this._scoreAnimRaf = null;
+      this._scorePulseTimeoutId = null;
       this._lastRenderedMoves = 0;
       this._lastGravityShiftCount = 0;
       this._pulseTimeoutId = null;
@@ -106,6 +116,14 @@
         global.clearTimeout(this._gravityPulseTimeoutId);
         this._gravityPulseTimeoutId = null;
       }
+      if (this._scorePulseTimeoutId !== null) {
+        global.clearTimeout(this._scorePulseTimeoutId);
+        this._scorePulseTimeoutId = null;
+      }
+      if (this._scoreAnimRaf !== null) {
+        global.cancelAnimationFrame(this._scoreAnimRaf);
+        this._scoreAnimRaf = null;
+      }
       global.removeEventListener('keydown', this._onKeyDown);
     }
 
@@ -122,6 +140,9 @@
         highestUnlockedLevel = 1,
         completedLevels = [],
         completedCount = 0,
+        bestStars = {},
+        totalStars = 0,
+        maxStars = 27,
         score,
         moves,
         waterLevel,
@@ -131,6 +152,7 @@
         gravityWarning = false,
         soundEnabled,
         gameOverReason,
+        lastPenalty,
         lastCompletion,
       } = snapshot;
 
@@ -146,8 +168,8 @@
       }
       this._updateLevelTrack(level, highestUnlockedLevel, completedLevels);
 
-      // Sync Score, Actions, Water Level
-      this.hudScore.textContent = score.toLocaleString();
+      // Sync Score with smooth animated counter & pulse feedback
+      this._animateScoreTo(score);
       this.hudMoves.textContent = String(moves);
       if (moves > this._lastRenderedMoves && this.hudActionsCard) {
         this.hudActionsCard.classList.remove('is-pulsing');
@@ -243,9 +265,9 @@
         }
       });
 
-      this._updateMenuLevelDots(level, highestUnlockedLevel, completedLevels);
+      this._updateMenuLevelDots(level, highestUnlockedLevel, completedLevels, bestStars);
       if (this.menuProgressText) {
-        this.menuProgressText.textContent = `9 Hillside Terraces \u00b7 ${completedCount} / ${TOTAL_LEVELS} Completed`;
+        this.menuProgressText.textContent = `9 Hillside Terraces \u00b7 ${completedCount} / ${TOTAL_LEVELS} Done \u00b7 ${totalStars} / ${maxStars} \u2605`;
       }
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
 
@@ -257,8 +279,17 @@
       }
       this.levelCompleteSummary.textContent =
         lastCompletion && lastCompletion.allCompleted && level === TOTAL_LEVELS
-          ? `All 9 terraces stabilized! Final score: ${score.toLocaleString()}.`
+          ? `All 9 terraces mastered! Final Score: ${score.toLocaleString()} (${totalStars}/${maxStars} \u2605).`
           : `Level ${level} (${levelConfig.name}) cleared safely without detection or overflow.`;
+
+      const earnedStars = lastCompletion ? lastCompletion.stars : 0;
+      if (this.completeStars) {
+        const starSlots = this.completeStars.querySelectorAll('.star-slot');
+        starSlots.forEach((slot) => {
+          const starNum = Number(slot.dataset.star);
+          slot.classList.toggle('is-earned', starNum <= earnedStars);
+        });
+      }
 
       if (this.completeScore) {
         const earned = lastCompletion ? lastCompletion.scoreEarned : 0;
@@ -273,6 +304,20 @@
         this.completeTime.textContent = this._formatDuration(
           lastCompletion ? lastCompletion.timeSeconds : 0
         );
+      }
+      if (this.completeBreakdown) {
+        if (lastCompletion && lastCompletion.breakdown) {
+          const b = lastCompletion.breakdown;
+          this.completeBreakdown.textContent = `Base +${b.basePoints} \u00b7 Actions +${b.actionBonus} \u00b7 Safety +${b.safetyBonus} \u00b7 Time +${b.timeBonus}`;
+        } else {
+          this.completeBreakdown.textContent = '';
+        }
+      }
+      if (this.completeTotalScore) {
+        this.completeTotalScore.textContent = score.toLocaleString();
+      }
+      if (this.completeTotalStars) {
+        this.completeTotalStars.textContent = `${totalStars} / ${maxStars} \u2605`;
       }
 
       if (this.gameOverHeading) {
@@ -291,10 +336,79 @@
         gameOverReason ||
         `Terrace ${level} (${levelConfig.name}) channels gave way.`;
 
+      if (this.gameOverPenalty) {
+        const penaltyAmt = lastPenalty ? lastPenalty.nominal : 150;
+        this.gameOverPenalty.textContent = `Failed Attempt Penalty: -${penaltyAmt} pts \u00b7 Total Score: ${score.toLocaleString()}`;
+      }
+
       if (this.btnNextLevel) {
         this.btnNextLevel.textContent =
           level < TOTAL_LEVELS ? 'Next Level' : 'Play From Level 1';
       }
+    }
+
+    _animateScoreTo(nextScore) {
+      if (!this.hudScore) {
+        return;
+      }
+      const target = Math.max(0, Math.floor(nextScore || 0));
+      if (target === this._targetScore && this._scoreAnimRaf === null) {
+        this.hudScore.textContent = target.toLocaleString();
+        return;
+      }
+
+      const prevTarget = this._targetScore;
+      this._targetScore = target;
+
+      if (this.hudScoreCard && target !== prevTarget) {
+        const isUp = target > prevTarget;
+        this.hudScoreCard.classList.remove('is-score-up', 'is-score-down');
+        void this.hudScoreCard.offsetWidth;
+        this.hudScoreCard.classList.add(isUp ? 'is-score-up' : 'is-score-down');
+        if (this._scorePulseTimeoutId !== null) {
+          global.clearTimeout(this._scorePulseTimeoutId);
+        }
+        this._scorePulseTimeoutId = global.setTimeout(() => {
+          if (this.hudScoreCard) {
+            this.hudScoreCard.classList.remove('is-score-up', 'is-score-down');
+          }
+          this._scorePulseTimeoutId = null;
+        }, 420);
+      }
+
+      if (this._scoreAnimRaf !== null) {
+        global.cancelAnimationFrame(this._scoreAnimRaf);
+        this._scoreAnimRaf = null;
+      }
+
+      const startVal = this._displayedScore;
+      const delta = target - startVal;
+      if (delta === 0) {
+        this.hudScore.textContent = target.toLocaleString();
+        return;
+      }
+
+      const durationMs = 420;
+      const startTime = global.performance ? global.performance.now() : Date.now();
+
+      const step = (now) => {
+        const currentNow = now || Date.now();
+        const t = Math.min(1, (currentNow - startTime) / durationMs);
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const currentVal = Math.round(startVal + delta * easeOut);
+        this._displayedScore = currentVal;
+        if (this.hudScore) {
+          this.hudScore.textContent = currentVal.toLocaleString();
+        }
+        if (t < 1) {
+          this._scoreAnimRaf = global.requestAnimationFrame(step);
+        } else {
+          this._displayedScore = target;
+          this._scoreAnimRaf = null;
+        }
+      };
+
+      this._scoreAnimRaf = global.requestAnimationFrame(step);
     }
 
     _formatDuration(seconds) {
@@ -352,19 +466,25 @@
       });
     }
 
-    _updateMenuLevelDots(activeLevel, highestUnlockedLevel, completedLevels) {
+    _updateMenuLevelDots(activeLevel, highestUnlockedLevel, completedLevels, bestStars) {
       if (!this.menuLevelDots) {
         return;
       }
       const completedSet = new Set(completedLevels || []);
+      const starsMap = bestStars || {};
       const dots = this.menuLevelDots.querySelectorAll('.level-dot');
       dots.forEach((dot) => {
         const dotLevel = Number(dot.dataset.level);
         const locked = dotLevel > highestUnlockedLevel;
+        const stars = Number(starsMap[dotLevel]) || 0;
+        const cfg = HillsidePaddy.getLevelConfig(dotLevel);
         dot.disabled = locked;
         dot.classList.toggle('is-locked', locked);
         dot.classList.toggle('is-completed', completedSet.has(dotLevel));
         dot.classList.toggle('is-active', dotLevel === activeLevel);
+        dot.title = stars > 0
+          ? `Level ${dotLevel}: ${cfg.name} (${'\u2605'.repeat(stars)})`
+          : `Level ${dotLevel}: ${cfg.name}`;
       });
     }
 

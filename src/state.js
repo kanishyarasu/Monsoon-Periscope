@@ -17,9 +17,10 @@
       this._highestUnlockedLevel = saved.highestUnlockedLevel;
       this._completedLevels = new Set(saved.completedLevels);
       this._bestScores = saved.bestScores;
+      this._bestStars = saved.bestStars;
       this._currentLevel = 1;
       this._runId = 0;
-      this._score = 0;
+      this._score = saved.totalScore;
       this._moves = 0;
       this._waterLevel = 0;
       this._elapsedSeconds = 0;
@@ -28,7 +29,9 @@
       this._soundEnabled = true;
       this._detection = this._createEmptyDetection();
       this._player = this._createEmptyPlayerState();
+      this._failedAttemptsByLevel = {};
       this._gameOverReason = '';
+      this._lastPenalty = null;
       this._lastCompletion = null;
 
       this._listeners = new Set();
@@ -96,6 +99,11 @@
         highestUnlockedLevel: this._highestUnlockedLevel,
         completedLevels: Array.from(this._completedLevels).sort((a, b) => a - b),
         completedCount: this._completedLevels.size,
+        bestStars: Object.assign({}, this._bestStars),
+        totalStars: HillsidePaddy.ScoringSystem
+          ? HillsidePaddy.ScoringSystem.getTotalStars(this._bestStars)
+          : 0,
+        maxStars: HillsidePaddy.TOTAL_LEVELS * 3,
         score: this._score,
         moves: this._moves,
         waterLevel: this._waterLevel,
@@ -111,6 +119,7 @@
         detection: this._detection,
         player: this._player,
         gameOverReason: this._gameOverReason,
+        lastPenalty: this._lastPenalty,
         lastCompletion: this._lastCompletion,
       };
     }
@@ -315,18 +324,44 @@
         return;
       }
 
-      const levelBonus = this._currentLevel * 100;
-      const efficiencyBonus = Math.max(0, 450 - this._moves * 15);
-      const waterBonus = Math.max(0, Math.round((100 - waterLevel) * 6));
-      const scoreEarned = 800 + levelBonus + efficiencyBonus + waterBonus;
+      const failedAttempts = this._failedAttemptsByLevel[this._currentLevel] || 0;
+      const calc = HillsidePaddy.ScoringSystem
+        ? HillsidePaddy.ScoringSystem.calculateLevelCompletion({
+            level: this._currentLevel,
+            moves: this._moves,
+            elapsedSeconds: this._elapsedSeconds,
+            waterLevel,
+            levelFailedAttempts: failedAttempts,
+          })
+        : {
+            basePoints: 700,
+            actionBonus: 0,
+            safetyBonus: 0,
+            timeBonus: 0,
+            scoreEarned: 700,
+            stars: 1,
+          };
 
-      this._score += scoreEarned;
-      this._completedLevels.add(this._currentLevel);
-
+      const wasCompleted = this._completedLevels.has(this._currentLevel);
       const prevBest = this._bestScores[this._currentLevel] || 0;
-      if (scoreEarned > prevBest) {
-        this._bestScores[this._currentLevel] = scoreEarned;
+
+      if (!wasCompleted) {
+        this._score += calc.scoreEarned;
+      } else if (calc.scoreEarned > prevBest) {
+        this._score += calc.scoreEarned - prevBest;
       }
+
+      this._completedLevels.add(this._currentLevel);
+      if (calc.scoreEarned > prevBest) {
+        this._bestScores[this._currentLevel] = calc.scoreEarned;
+      }
+
+      const prevStars = this._bestStars[this._currentLevel] || 0;
+      if (calc.stars > prevStars) {
+        this._bestStars[this._currentLevel] = calc.stars;
+      }
+
+      this._failedAttemptsByLevel[this._currentLevel] = 0;
 
       const newlyUnlockedLevel = Math.min(
         HillsidePaddy.TOTAL_LEVELS,
@@ -336,10 +371,23 @@
         this._highestUnlockedLevel = newlyUnlockedLevel;
       }
 
+      const totalStars = HillsidePaddy.ScoringSystem
+        ? HillsidePaddy.ScoringSystem.getTotalStars(this._bestStars)
+        : 0;
+
       this._lastCompletion = {
         level: this._currentLevel,
         levelName: this.levelConfig.name,
-        scoreEarned,
+        scoreEarned: calc.scoreEarned,
+        breakdown: {
+          basePoints: calc.basePoints,
+          actionBonus: calc.actionBonus,
+          safetyBonus: calc.safetyBonus,
+          timeBonus: calc.timeBonus,
+        },
+        stars: calc.stars,
+        totalStars,
+        maxStars: HillsidePaddy.TOTAL_LEVELS * 3,
         totalScore: this._score,
         moves: this._moves,
         timeSeconds: this._elapsedSeconds,
@@ -382,7 +430,21 @@
 
     triggerGameOver(reason = '') {
       if (this._state === HillsidePaddy.GAME_STATES.PLAYING) {
+        const penalty = HillsidePaddy.ScoringSystem
+          ? HillsidePaddy.ScoringSystem.FAILURE_PENALTY
+          : 150;
+        const prevScore = this._score;
+        this._score = Math.max(0, this._score - penalty);
+        const deducted = prevScore - this._score;
+
+        this._failedAttemptsByLevel[this._currentLevel] =
+          (this._failedAttemptsByLevel[this._currentLevel] || 0) + 1;
+        this._lastPenalty = {
+          nominal: penalty,
+          deducted,
+        };
         this._gameOverReason = reason;
+        this._saveProgress();
         this.setState(HillsidePaddy.GAME_STATES.GAME_OVER);
       }
     }
@@ -435,6 +497,8 @@
         highestUnlockedLevel: 1,
         completedLevels: [],
         bestScores: {},
+        bestStars: {},
+        totalScore: 0,
       };
       try {
         if (!global.localStorage) {
@@ -462,13 +526,29 @@
                   n <= HillsidePaddy.TOTAL_LEVELS
               )
           : [];
+        const bestScores =
+          parsed.bestScores && typeof parsed.bestScores === 'object'
+            ? parsed.bestScores
+            : {};
+        const bestStars =
+          parsed.bestStars && typeof parsed.bestStars === 'object'
+            ? parsed.bestStars
+            : {};
+
+        let totalScore = Number(parsed.totalScore);
+        if (!Number.isFinite(totalScore) || totalScore < 0) {
+          totalScore = Object.values(bestScores).reduce(
+            (sum, val) => sum + (Number(val) || 0),
+            0
+          );
+        }
+
         return {
           highestUnlockedLevel: highest,
           completedLevels: completed,
-          bestScores:
-            parsed.bestScores && typeof parsed.bestScores === 'object'
-              ? parsed.bestScores
-              : {},
+          bestScores,
+          bestStars,
+          totalScore: Math.max(0, Math.floor(totalScore)),
         };
       } catch (_) {
         return fallback;
@@ -484,6 +564,8 @@
           highestUnlockedLevel: this._highestUnlockedLevel,
           completedLevels: Array.from(this._completedLevels).sort((a, b) => a - b),
           bestScores: this._bestScores,
+          bestStars: this._bestStars,
+          totalScore: this._score,
         };
         global.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(payload));
       } catch (_) {
@@ -500,6 +582,7 @@
       this._detection = this._createEmptyDetection();
       this._player = this._createEmptyPlayerState();
       this._gameOverReason = '';
+      this._lastPenalty = null;
       this._lastCompletion = null;
     }
 

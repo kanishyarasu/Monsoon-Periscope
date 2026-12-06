@@ -247,6 +247,20 @@ body {
   transform: scale(1.03);
 }
 
+.hud-stat-card.is-score-up {
+  border-color: var(--paddy-highlight);
+  background: rgba(99, 164, 92, 0.3);
+  box-shadow: 0 0 14px rgba(140, 194, 117, 0.35);
+  transform: scale(1.04);
+}
+
+.hud-stat-card.is-score-down {
+  border-color: #f06e5d;
+  background: rgba(164, 52, 42, 0.28);
+  box-shadow: 0 0 14px rgba(240, 110, 93, 0.35);
+  transform: scale(0.98);
+}
+
 .hud-stat-icon {
   display: grid;
   place-items: center;
@@ -593,11 +607,101 @@ body {
   }
 }
 
+.completion-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.star-slot {
+  display: grid;
+  place-items: center;
+  color: rgba(245, 240, 225, 0.16);
+  transform: scale(0.9);
+  transition:
+    color 240ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 260ms ease;
+}
+
+.star-slot.is-earned {
+  color: #ffd36e;
+  filter: drop-shadow(0 0 10px rgba(255, 211, 110, 0.45));
+  animation: starPop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.star-slot.is-earned[data-star="2"] {
+  animation-delay: 110ms;
+}
+
+.star-slot.is-earned[data-star="3"] {
+  animation-delay: 220ms;
+}
+
+@keyframes starPop {
+  0% {
+    opacity: 0.2;
+    transform: scale(0.55) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.16) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
 .completion-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  margin-bottom: 22px;
+  margin-bottom: 10px;
+}
+
+.completion-breakdown {
+  margin: 0 0 14px;
+  font-size: 0.76rem;
+  color: var(--cream-dim);
+}
+
+.completion-totals {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(62, 123, 71, 0.14);
+  border: 1px solid rgba(140, 194, 117, 0.32);
+}
+
+.completion-total-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.completion-total-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #ffd36e;
+}
+
+.gameover-penalty {
+  margin: -10px auto 18px;
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #ffb4a8;
+  background: rgba(164, 52, 42, 0.28);
+  border: 1px solid rgba(240, 110, 93, 0.45);
 }
 
 .completion-stat {

@@ -42,7 +42,7 @@
 
       <!-- Center: Score, Moves, Water Level & Gravity Indicator -->
       <div class="hud-zone hud-zone-center" aria-label="Level Metrics">
-        <div class="hud-stat-card" title="Current Score">
+        <div class="hud-stat-card" id="hud-score-card" title="Total Cumulative Score Across 9 Levels">
           <span class="hud-stat-icon icon-score" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"
               stroke-linecap="round" stroke-linejoin="round">
@@ -215,9 +215,26 @@
             <p id="level-complete-summary" class="overlay-text">
               Safe corridors guided you cleanly to the terrace sanctuary.
             </p>
+            <div id="complete-stars" class="completion-stars" aria-label="Level Star Rating">
+              <span class="star-slot" data-star="1" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+                  <polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8" />
+                </svg>
+              </span>
+              <span class="star-slot" data-star="2" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+                  <polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8" />
+                </svg>
+              </span>
+              <span class="star-slot" data-star="3" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+                  <polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.6 12 17.6 6.2 20.6 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8" />
+                </svg>
+              </span>
+            </div>
             <div class="completion-stats" aria-label="Level Completion Results">
               <div class="completion-stat">
-                <span class="completion-stat-label">Score</span>
+                <span class="completion-stat-label">Level Score</span>
                 <span id="complete-score" class="completion-stat-value">+0</span>
               </div>
               <div class="completion-stat">
@@ -227,6 +244,17 @@
               <div class="completion-stat">
                 <span class="completion-stat-label">Time</span>
                 <span id="complete-time" class="completion-stat-value">0.0s</span>
+              </div>
+            </div>
+            <p id="complete-breakdown" class="completion-breakdown"></p>
+            <div class="completion-totals" aria-label="Campaign Totals">
+              <div class="completion-total-item">
+                <span class="completion-stat-label">Total Score</span>
+                <span id="complete-total-score" class="completion-total-value">0</span>
+              </div>
+              <div class="completion-total-item">
+                <span class="completion-stat-label">Total Stars</span>
+                <span id="complete-total-stars" class="completion-total-value">0 / 27</span>
               </div>
             </div>
             <div class="overlay-actions">
@@ -251,6 +279,9 @@
             <p id="game-over-summary" class="overlay-text">
               The hillside channels gave way under heavy rainfall.
             </p>
+            <p id="gameover-penalty" class="gameover-penalty">
+              Penalty: -150 pts
+            </p>
             <div class="overlay-actions">
               <button id="btn-retry" class="btn btn-primary" type="button">
                 Retry Terrace
@@ -267,6 +298,7 @@
 
   <script defer src="src/constants.js"></script>
   <script defer src="src/levels.js"></script>
+  <script defer src="src/scoring.js"></script>
   <script defer src="src/state.js"></script>
   <script defer src="src/audio.js"></script>
   <script defer src="src/collision.js"></script>
