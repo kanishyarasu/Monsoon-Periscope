@@ -49,6 +49,7 @@
       this.sound.setEnabled(snapshot.soundEnabled);
       this.board.loadLevel(this.stateManager.levelConfig);
       this._loadedRunId = snapshot.runId;
+      this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
       this.stateManager.setDetectionState(this.board.getDetectionSummary());
 
       this._unsubscribeState = this.stateManager.subscribe((nextSnapshot) =>
@@ -109,6 +110,7 @@
       ) {
         this._loadedRunId = snapshot.runId;
         this.board.loadLevel(snapshot.levelConfig);
+        this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
         this.stateManager.setDetectionState(this.board.getDetectionSummary());
       }
 
@@ -296,11 +298,15 @@
       const outcome = this.board.update(dtSeconds, state);
       this.stateManager.setDetectionState(this.board.getDetectionSummary());
 
+      if (state === HillsidePaddy.GAME_STATES.PLAYING) {
+        this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
+      }
+
       if (outcome && outcome.blockedBump) {
         this.sound.playBlockedBump();
       }
 
-      if (outcome && outcome.detected) {
+      if (outcome && (outcome.detected || outcome.overflowCritical)) {
         this.sound.playDetectionAlert();
         this.stateManager.triggerGameOver(outcome.reason);
       }

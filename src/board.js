@@ -23,6 +23,11 @@
       this.sentries = [];
       this.movableObjects = [];
       this.player = null;
+      this._levelConfig = null;
+
+      this.waterLevel = 12;
+      this.waterSplashes = [];
+      this.waterWavePhase = 0;
 
       this.gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
       this.gravityShiftCount = 0;
@@ -54,6 +59,7 @@
     loadLevel(levelConfig) {
       const id = levelConfig ? levelConfig.id : 1;
       this.levelId = id;
+      this._levelConfig = levelConfig;
 
       const layout = this._createLayoutForLevel(levelConfig);
       this.terraces = layout.terraces;
@@ -83,6 +89,9 @@
       this.selectedPrismId =
         this.prismStalks.length > 0 ? this.prismStalks[0].id : null;
       this._syncSelectionFlags();
+      if (HillsidePaddy.WaterSystem) {
+        HillsidePaddy.WaterSystem.initBoard(this);
+      }
       this.recomputeVision(true);
     }
 
@@ -185,6 +194,10 @@
         label: `GRAVITY SHIFT \u2192 ${dirLabel.toUpperCase()}`,
         color: '#8ce8ff',
       });
+
+      if (HillsidePaddy.WaterSystem) {
+        HillsidePaddy.WaterSystem.syncOnGravityOrGateChange(this);
+      }
     }
 
     /**
@@ -347,6 +360,26 @@
         }
       }
 
+      // Update water runoff, sluice alignment, and overflow detection
+      let waterOutcome = { overflowCritical: false, newlyOverflowed: false };
+      if (HillsidePaddy.WaterSystem) {
+        waterOutcome = HillsidePaddy.WaterSystem.update(
+          this,
+          dtSeconds,
+          gameState,
+          this._levelConfig
+        );
+      }
+
+      if (waterOutcome.overflowCritical) {
+        return {
+          detected: false,
+          overflowCritical: true,
+          blockedBump,
+          reason: 'Monsoon runoff reached critical overflow limit (100%).',
+        };
+      }
+
       // Recompute vision continuously so patrolling sentries dynamically block/unblock rays
       this.recomputeVision(false);
 
@@ -374,6 +407,7 @@
 
       return {
         detected: detectionResult.detected,
+        overflowCritical: false,
         blockedBump,
         reason: detectionResult.reason,
       };
@@ -604,7 +638,7 @@
      * @returns {boolean} true if pointer is over a rotatable prism stalk
      */
     handlePointerMove(logicalX, logicalY) {
-      let hoveringPrism = false;
+      let hoveringInteractive = false;
 
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
@@ -612,24 +646,36 @@
           this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 12;
         prism.hovered = hit;
         if (hit) {
-          hoveringPrism = true;
+          hoveringInteractive = true;
         }
       }
 
-      return hoveringPrism;
+      for (let i = 0; i < this.sluiceGates.length; i += 1) {
+        const gate = this.sluiceGates[i];
+        const hit = this._dist(logicalX, logicalY, gate.x, gate.y) <= 28;
+        gate.hovered = hit;
+        if (hit) {
+          hoveringInteractive = true;
+        }
+      }
+
+      return hoveringInteractive;
     }
 
     clearHover() {
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         this.prismStalks[i].hovered = false;
       }
+      for (let i = 0; i < this.sluiceGates.length; i += 1) {
+        this.sluiceGates[i].hovered = false;
+      }
     }
 
     /**
-     * Handles click/tap on prism stalks (select + rotate) or walkable terrain (move player).
+     * Handles click/tap on prism stalks, sluice gates, or walkable terrain.
      * @param {number} logicalX
      * @param {number} logicalY
-     * @returns {{rotated: boolean, moved: boolean, prismId: string | null, periscopeId: string | null} | null}
+     * @returns {{rotated: boolean, moved: boolean, prismId: string | null, periscopeId: string | null, sluiceId: string | null} | null}
      */
     handlePointerDown(logicalX, logicalY) {
       for (let i = 0; i < this.prismStalks.length; i += 1) {
@@ -645,7 +691,15 @@
             moved: false,
             prismId: res.prismId,
             periscopeId: res.periscopeId,
+            sluiceId: null,
           };
+        }
+      }
+
+      for (let i = 0; i < this.sluiceGates.length; i += 1) {
+        const gate = this.sluiceGates[i];
+        if (this._dist(logicalX, logicalY, gate.x, gate.y) <= 30) {
+          return this._rotateSluiceGate(gate);
         }
       }
 
@@ -666,10 +720,40 @@
           moved: true,
           prismId: null,
           periscopeId: null,
+          sluiceId: null,
         };
       }
 
       return null;
+    }
+
+    _rotateSluiceGate(gate) {
+      gate.orientationIndex = (gate.orientationIndex + 1) % 4;
+      gate.targetAngle += Math.PI / 2;
+
+      if (HillsidePaddy.WaterSystem) {
+        HillsidePaddy.WaterSystem.syncOnGravityOrGateChange(this);
+      }
+
+      const label = gate.aligned
+        ? 'SLUICE ALIGNED'
+        : `SLUICE ${CARDINAL_LABELS[gate.orientationIndex]}`;
+      this.rotationEffects.push({
+        x: gate.x,
+        y: gate.y,
+        progress: 0,
+        duration: 0.58,
+        label,
+        color: gate.aligned ? '#74e89b' : '#bfe8f2',
+      });
+
+      return {
+        rotated: true,
+        moved: false,
+        prismId: null,
+        periscopeId: null,
+        sluiceId: gate.id,
+      };
     }
 
     _rotatePrism(prism) {
@@ -873,8 +957,15 @@
       const waterChannels = [
         {
           id: 'channel-top-west',
+          sluiceId: 'sluice-1',
+          overflowCorridorId: 'corridor-safe-mid',
           width: 22,
           flowSpeed: 1.0,
+          fill: 0.25,
+          overflowing: false,
+          flowSign: 1,
+          gravityAlignment: 1,
+          particles: [],
           points: [
             { x: 165, y: 84 },
             { x: 165, y: 152 },
@@ -884,8 +975,15 @@
         },
         {
           id: 'channel-top-cross',
+          sluiceId: 'sluice-2',
+          overflowCorridorId: 'corridor-safe-upper',
           width: 22,
           flowSpeed: 0.9,
+          fill: 0.25,
+          overflowing: false,
+          flowSign: 1,
+          gravityAlignment: 1,
+          particles: [],
           points: [
             { x: 440, y: 152 },
             { x: 760, y: 152 },
@@ -895,8 +993,15 @@
         },
         {
           id: 'channel-mid-cascade',
+          sluiceId: 'sluice-3',
+          overflowCorridorId: 'corridor-safe-low',
           width: 22,
           flowSpeed: 1.15,
+          fill: 0.25,
+          overflowing: false,
+          flowSign: 1,
+          gravityAlignment: 1,
+          particles: [],
           points: [
             { x: 295, y: 436 },
             { x: 295, y: 580 },
@@ -905,8 +1010,15 @@
         },
         {
           id: 'channel-east-drop',
+          sluiceId: 'sluice-4',
+          overflowCorridorId: 'corridor-safe-east',
           width: 22,
           flowSpeed: 1.05,
+          fill: 0.25,
+          overflowing: false,
+          flowSign: 1,
+          gravityAlignment: 1,
+          particles: [],
           points: [
             { x: 960, y: 436 },
             { x: 960, y: 580 },
@@ -915,11 +1027,48 @@
         },
       ];
 
+      // Sluice gates: orientationIndex 0=E, 1=S, 2=W, 3=N; aligned when matching active gravity
       const sluiceGates = [
-        { id: 'sluice-1', x: 375, y: 276, orientation: 'horizontal' },
-        { id: 'sluice-2', x: 600, y: 152, orientation: 'vertical' },
-        { id: 'sluice-3', x: 295, y: 478, orientation: 'horizontal' },
-        { id: 'sluice-4', x: 960, y: 478, orientation: 'horizontal' },
+        {
+          id: 'sluice-1',
+          x: 375,
+          y: 276,
+          orientationIndex: 1,
+          angle: Math.PI * 0.5,
+          targetAngle: Math.PI * 0.5,
+          aligned: true,
+          hovered: false,
+        },
+        {
+          id: 'sluice-2',
+          x: 600,
+          y: 152,
+          orientationIndex: 0,
+          angle: 0,
+          targetAngle: 0,
+          aligned: false,
+          hovered: false,
+        },
+        {
+          id: 'sluice-3',
+          x: 295,
+          y: 478,
+          orientationIndex: 1,
+          angle: Math.PI * 0.5,
+          targetAngle: Math.PI * 0.5,
+          aligned: true,
+          hovered: false,
+        },
+        {
+          id: 'sluice-4',
+          x: 960,
+          y: 478,
+          orientationIndex: 2,
+          angle: Math.PI,
+          targetAngle: Math.PI,
+          aligned: false,
+          hovered: false,
+        },
       ];
 
       const corridors = [

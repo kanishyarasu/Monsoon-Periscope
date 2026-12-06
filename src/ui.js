@@ -22,6 +22,7 @@
       this.hudScore = document.getElementById('hud-score');
       this.hudActionsCard = document.getElementById('hud-actions-card');
       this.hudMoves = document.getElementById('hud-moves');
+      this.hudWaterCard = document.getElementById('hud-water-card');
       this.hudWaterValue = document.getElementById('hud-water-value');
       this.hudWaterFill = document.getElementById('hud-water-fill');
       this.hudWaterMeter = document.querySelector('.water-meter');
@@ -155,6 +156,13 @@
       if (this.hudWaterMeter) {
         this.hudWaterMeter.setAttribute('aria-valuenow', String(waterLevel));
       }
+      if (this.hudWaterCard) {
+        this.hudWaterCard.classList.toggle(
+          'is-high',
+          waterLevel >= 60 && waterLevel < 85
+        );
+        this.hudWaterCard.classList.toggle('is-critical', waterLevel >= 85);
+      }
 
       // Sync Gravity Direction indicator, cumulative clockwise rotation, and shift warning
       if (this.hudGravityBadge) {
@@ -225,9 +233,16 @@
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
       this.levelCompleteSummary.textContent = `Terrace ${level} (${levelConfig.name}) stabilized.`;
       if (this.gameOverHeading) {
-        this.gameOverHeading.textContent = gameOverReason
-          ? 'Sentry Alert!'
-          : 'Monsoon Overflow';
+        if (!gameOverReason) {
+          this.gameOverHeading.textContent = 'Monsoon Overflow';
+        } else if (
+          gameOverReason.toLowerCase().includes('overflow') ||
+          gameOverReason.toLowerCase().includes('runoff')
+        ) {
+          this.gameOverHeading.textContent = 'Monsoon Overflow!';
+        } else {
+          this.gameOverHeading.textContent = 'Sentry Alert!';
+        }
       }
       this.gameOverSummary.textContent =
         gameOverReason ||

@@ -161,6 +161,7 @@
         this._drawCorridors(ctx, board);
         this._drawBoardTerraces(ctx, board);
         this._drawSluiceGates(ctx, board);
+        this._drawWaterSplashes(ctx, board);
         this._drawObstacles(ctx, board);
         this._drawMovableObjects(ctx, board);
         this._drawPrismPeriscopeLinks(ctx, board);
@@ -277,21 +278,20 @@
         this._roundRect(ctx, t.x + 12, t.y + 12, t.width - 24, t.height - 24, 12);
         ctx.fill();
 
-        // Animated water ripple ring inside terrace
-        const rippleShift = Math.sin(board.ambientTime * 1.6 + i) * 3;
-        // Animated water ripple streaks flowing along the active gravity vector
+        // Animated water waves inside flooded terrace basins along active gravity
         const gVec = board.gravityVec || { x: 0, y: 1 };
-        const rippleShift = Math.sin(board.ambientTime * 1.6 + i) * 3;
+        const wavePhase = board.waterWavePhase || board.ambientTime * 2.5;
+        const rippleShift = Math.sin(wavePhase + i) * 3.5;
         const driftX = ((board.flowOffset * 0.45 * gVec.x) % 36);
         const driftY = ((board.flowOffset * 0.45 * gVec.y) % 24);
-        ctx.strokeStyle = 'rgba(191, 232, 242, 0.24)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(191, 232, 242, 0.28)';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(t.x + 28 + driftX * 0.4, t.y + 28 + rippleShift + driftY * 0.35);
-        ctx.lineTo(
-          t.x + Math.min(115, t.width * 0.42) + driftX * 0.4,
-          t.y + 28 + rippleShift + driftY * 0.35
-        );
+        const waveY = t.y + 28 + rippleShift + driftY * 0.35;
+        const waveX0 = t.x + 26 + driftX * 0.4;
+        const waveX1 = t.x + Math.min(130, t.width * 0.45) + driftX * 0.4;
+        ctx.moveTo(waveX0, waveY);
+        ctx.quadraticCurveTo((waveX0 + waveX1) * 0.5, waveY - 5, waveX1, waveY);
         ctx.stroke();
 
         // Raised earthen bund border
@@ -333,38 +333,53 @@
     }
 
     _drawWaterChannels(ctx, board) {
+      const gVec = board.gravityVec || { x: 0, y: 1 };
+
       for (let i = 0; i < board.waterChannels.length; i += 1) {
         const ch = board.waterChannels[i];
         if (!ch.points || ch.points.length < 2) {
           continue;
         }
 
-        // Stone/earth channel casing
+        const fill = typeof ch.fill === 'number' ? ch.fill : 0.25;
+        const overflowing = Boolean(ch.overflowing);
+
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        ctx.strokeStyle = '#473322';
+        // Overflow spill halo when channel exceeds safe capacity
+        if (overflowing) {
+          const pulse = 0.55 + Math.sin(board.ambientTime * 7 + i) * 0.35;
+          ctx.strokeStyle = `rgba(92, 198, 232, ${0.32 + pulse * 0.25})`;
+          ctx.lineWidth = ch.width + 22;
+          this._tracePolyline(ctx, ch.points);
+          ctx.stroke();
+        }
+
+        // Stone/earth channel casing
+        ctx.strokeStyle = overflowing ? '#6e342b' : '#473322';
         ctx.lineWidth = ch.width + 10;
         this._tracePolyline(ctx, ch.points);
         ctx.stroke();
 
-        // Water channel body
-        ctx.strokeStyle = '#2d768b';
-        ctx.lineWidth = ch.width;
+        // Water channel body (widens slightly as fill rises)
+        ctx.strokeStyle = overflowing ? '#2f8fae' : '#2d768b';
+        ctx.lineWidth = ch.width + fill * 4;
         this._tracePolyline(ctx, ch.points);
         ctx.stroke();
 
         // Bright water surface core
-        ctx.strokeStyle = '#4ea6bf';
-        ctx.lineWidth = ch.width * 0.58;
+        ctx.strokeStyle = overflowing ? '#7ce2fa' : '#4ea6bf';
+        ctx.lineWidth = ch.width * (0.5 + fill * 0.28);
         this._tracePolyline(ctx, ch.points);
         ctx.stroke();
 
         // Animated monsoon runoff streaks aligned with active gravity flow
-        const gVec = board.gravityVec || { x: 0, y: 1 };
-        ctx.strokeStyle = 'rgba(205, 242, 250, 0.7)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = overflowing
+          ? 'rgba(235, 252, 255, 0.9)'
+          : 'rgba(205, 242, 250, 0.72)';
+        ctx.lineWidth = overflowing ? 3.8 : 3;
         ctx.setLineDash([14, 18]);
 
         for (let s = 0; s < ch.points.length - 1; s += 1) {
@@ -373,7 +388,7 @@
           const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
           const dot = ((p1.x - p0.x) / segLen) * gVec.x + ((p1.y - p0.y) / segLen) * gVec.y;
           const flowSign = dot >= -0.15 ? 1 : -1;
-          const flowBoost = 0.65 + Math.abs(dot) * 0.75;
+          const flowBoost = 0.65 + Math.abs(dot) * 0.75 + (overflowing ? 0.45 : 0);
           ctx.lineDashOffset = -board.flowOffset * ch.flowSpeed * flowBoost * flowSign;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
@@ -381,6 +396,20 @@
           ctx.stroke();
         }
         ctx.setLineDash([]);
+
+        // Animated water droplets flowing along the channel
+        if (ch.particles && ch.particles.length > 0) {
+          ctx.fillStyle = overflowing ? '#ffffff' : '#c9f2fc';
+          for (let p = 0; p < ch.particles.length; p += 1) {
+            const pt = ch.particles[p];
+            const pos = this._samplePolyline(ch.points, pt.t);
+            const nx = -Math.sin(pos.angle) * pt.offset;
+            const ny = Math.cos(pos.angle) * pt.offset;
+            ctx.beginPath();
+            ctx.arc(pos.x + nx, pos.y + ny, pt.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
 
         ctx.restore();
       }
@@ -405,30 +434,69 @@
     _drawSluiceGates(ctx, board) {
       for (let i = 0; i < board.sluiceGates.length; i += 1) {
         const gate = board.sluiceGates[i];
+        const aligned = Boolean(gate.aligned);
+
         ctx.save();
         ctx.translate(gate.x, gate.y);
-        if (gate.orientation === 'vertical') {
-          ctx.rotate(Math.PI * 0.5);
-        }
 
-        // Wooden sluice frame
-        ctx.fillStyle = '#6c4d32';
-        ctx.strokeStyle = '#d6ceb8';
-        ctx.lineWidth = 1.6;
-        this._roundRect(ctx, -20, -9, 40, 18, 4);
+        // Hover / alignment status ring
+        ctx.strokeStyle = gate.hovered
+          ? '#f5f0e1'
+          : aligned
+          ? 'rgba(116, 232, 155, 0.72)'
+          : 'rgba(255, 160, 102, 0.72)';
+        ctx.lineWidth = gate.hovered ? 2.8 : 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 + (gate.hovered ? 3 : 0), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.rotate(gate.angle || 0);
+
+        // Wooden sluice gate frame
+        ctx.fillStyle = aligned ? '#3b6647' : '#6c4832';
+        ctx.strokeStyle = aligned ? '#8cf0ae' : '#f0b27a';
+        ctx.lineWidth = 1.8;
+        this._roundRect(ctx, -18, -11, 36, 22, 5);
         ctx.fill();
         ctx.stroke();
 
-        // Brass sluice bar & posts
-        ctx.fillStyle = '#c9a66b';
-        ctx.fillRect(-14, -2, 28, 4);
+        // Directional flow chevron pointing along +X (gate's orientation)
+        ctx.strokeStyle = aligned ? '#d9ffea' : '#ffe1bd';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.arc(-15, 0, 3, 0, Math.PI * 2);
-        ctx.arc(15, 0, 3, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(-6, -5);
+        ctx.lineTo(4, 0);
+        ctx.lineTo(-6, 5);
+        ctx.moveTo(2, -5);
+        ctx.lineTo(10, 0);
+        ctx.lineTo(2, 5);
+        ctx.stroke();
 
         ctx.restore();
       }
+    }
+
+    _drawWaterSplashes(ctx, board) {
+      const splashes = board.waterSplashes || [];
+      if (splashes.length === 0) {
+        return;
+      }
+
+      ctx.save();
+      for (let i = 0; i < splashes.length; i += 1) {
+        const sp = splashes[i];
+        const t = sp.life / sp.maxLife;
+        const alpha = Math.max(0, 1 - t);
+        ctx.fillStyle = sp.overflow
+          ? `rgba(220, 248, 255, ${alpha * 0.9})`
+          : `rgba(148, 224, 244, ${alpha * 0.75})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size * (1 - t * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     _drawCorridors(ctx, board) {
@@ -439,7 +507,7 @@
         }
 
         if (corridor.type === 'safe') {
-          this._drawSafeCorridor(ctx, corridor);
+          this._drawSafeCorridor(ctx, corridor, board);
         } else if (corridor.type === 'blocked') {
           this._drawBlockedPath(ctx, corridor);
         } else if (corridor.type === 'hidden') {
@@ -448,7 +516,12 @@
       }
     }
 
-    _drawSafeCorridor(ctx, corridor) {
+    _drawSafeCorridor(ctx, corridor, board) {
+      if (corridor.floodBlocked) {
+        this._drawFloodedCorridor(ctx, corridor, board);
+        return;
+      }
+
       const alpha = corridor.revealAlpha || 0;
       ctx.save();
       ctx.lineCap = 'round';
@@ -500,6 +573,52 @@
       ctx.arc(start.x, start.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
       ctx.arc(end.x, end.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawFloodedCorridor(ctx, corridor, board) {
+      const t = board ? board.ambientTime : 0;
+      const pulse = 0.55 + Math.sin(t * 6) * 0.35;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Red-cyan overflow warning aura
+      ctx.strokeStyle = `rgba(235, 92, 74, ${0.32 + pulse * 0.25})`;
+      ctx.lineWidth = corridor.width + 14;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Flooded water body
+      ctx.strokeStyle = '#287594';
+      ctx.lineWidth = corridor.width + 2;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Swirling turbulent flood waves
+      ctx.strokeStyle = '#bceeff';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 10]);
+      ctx.lineDashOffset = -(board ? board.flowOffset * 1.4 : 0);
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const mid = this._getPolylineMidpoint(corridor.points);
+      ctx.fillStyle = 'rgba(42, 22, 20, 0.88)';
+      ctx.strokeStyle = '#ff8b7d';
+      ctx.lineWidth = 1.4;
+      this._roundRect(ctx, mid.x - 32, mid.y - 10, 64, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd5cf';
+      ctx.font = '700 9px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FLOODED', mid.x, mid.y);
 
       ctx.restore();
     }
@@ -1318,6 +1437,39 @@
       }
       const midIndex = Math.floor(points.length / 2);
       return points[midIndex];
+    }
+
+    _samplePolyline(points, t) {
+      if (points.length < 2) {
+        return { x: 0, y: 0, angle: 0 };
+      }
+      let totalLen = 0;
+      const segLens = [];
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const len = Math.hypot(
+          points[i + 1].x - points[i].x,
+          points[i + 1].y - points[i].y
+        );
+        segLens.push(len);
+        totalLen += len;
+      }
+      const targetDist = Math.max(0, Math.min(1, t)) * totalLen;
+      let acc = 0;
+      for (let i = 0; i < segLens.length; i += 1) {
+        const segLen = segLens[i];
+        if (acc + segLen >= targetDist || i === segLens.length - 1) {
+          const localT = segLen > 0 ? (targetDist - acc) / segLen : 0;
+          const a = points[i];
+          const b = points[i + 1];
+          return {
+            x: a.x + (b.x - a.x) * localT,
+            y: a.y + (b.y - a.y) * localT,
+            angle: Math.atan2(b.y - a.y, b.x - a.x),
+          };
+        }
+        acc += segLen;
+      }
+      return { x: points[0].x, y: points[0].y, angle: 0 };
     }
 
     _roundRect(ctx, x, y, width, height, radius) {

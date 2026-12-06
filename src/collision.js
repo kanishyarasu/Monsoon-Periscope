@@ -22,8 +22,9 @@
       let nextX = desiredX;
       let nextY = desiredY;
 
-      // Try full step; if outside walkable terrain, attempt axis-separated sliding
-      if (!this.isPointWalkable(board, nextX, nextY, r)) {
+      // Try full step; if outside walkable terrain (or if currently caught in flood), keep safe movement
+      const wasWalkable = this.isPointWalkable(board, player.x, player.y, r);
+      if (wasWalkable && !this.isPointWalkable(board, nextX, nextY, r)) {
         const canX = this.isPointWalkable(board, nextX, player.y, r);
         const canY = this.isPointWalkable(board, player.x, nextY, r);
         if (canX && !canY) {
@@ -34,6 +35,9 @@
           nextX = player.x;
           nextY = player.y;
         }
+      } else if (!wasWalkable && !this.isPointWalkable(board, nextX, nextY, r, true)) {
+        nextX = player.x;
+        nextY = player.y;
       }
 
       let blockedByObstacle = false;
@@ -160,7 +164,7 @@
       }
 
       // Final walkable clamp so push-outs never force the player off a terrace edge
-      if (!this.isPointWalkable(board, nextX, nextY, r)) {
+      if (wasWalkable && !this.isPointWalkable(board, nextX, nextY, r)) {
         nextX = player.x;
         nextY = player.y;
       }
@@ -264,9 +268,9 @@
     }
 
     /**
-     * Checks whether (x, y) lies inside any walkable terrace or unlocked corridor.
+     * Checks whether (x, y) lies inside any walkable terrace or unlocked, unflooded corridor.
      */
-    static isPointWalkable(board, x, y, radius = 12) {
+    static isPointWalkable(board, x, y, radius = 12, allowFloodEscape = false) {
       const margin = Math.max(6, radius * 0.65);
 
       const terraces = board.terraces || [];
@@ -286,6 +290,9 @@
       for (let i = 0; i < corridors.length; i += 1) {
         const c = corridors[i];
         if (c.type === 'blocked') {
+          continue;
+        }
+        if (c.floodBlocked && !allowFloodEscape) {
           continue;
         }
         if (c.type === 'hidden' && !c.detected && (c.revealAlpha || 0) < 0.45) {
