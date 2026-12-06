@@ -175,6 +175,7 @@
         this._drawDetectionAlert(ctx, board);
         this._drawLevelCompleteFx(ctx, board);
         this._drawRotationEffects(ctx, board);
+        this._drawGravityTransition(ctx, board);
         this._drawGravityWarning(ctx, gameState, board);
         this._drawObjectiveBanner(ctx, gameState, board);
 
@@ -248,6 +249,19 @@
       ctx.lineTo(0, h);
       ctx.closePath();
       ctx.fill();
+
+      // Subtle drifting monsoon valley mist bands
+      const mistDrift = ((this._elapsed * 14) % (w + 360)) - 180;
+      ctx.save();
+      ctx.fillStyle = 'rgba(205, 232, 224, 0.055)';
+      ctx.beginPath();
+      ctx.ellipse(mistDrift, h * 0.42, 190, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const mistDrift2 = ((this._elapsed * 9 + w * 0.55) % (w + 320)) - 160;
+      ctx.beginPath();
+      ctx.ellipse(w - mistDrift2, h * 0.3, 160, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     _drawBoardTerraces(ctx, board) {
@@ -297,6 +311,37 @@
         ctx.moveTo(waveX0, waveY);
         ctx.quadraticCurveTo((waveX0 + waveX1) * 0.5, waveY - 5, waveX1, waveY);
         ctx.stroke();
+
+        // Second subtle terrace water ripple & raindrop ring glint
+        if (t.width > 160) {
+          const wave2Y = t.y + t.height * 0.62 - rippleShift * 0.7 + driftY * 0.25;
+          const wave2X0 = t.x + t.width * 0.45 + driftX * 0.3;
+          const wave2X1 = t.x + t.width - 28 + driftX * 0.3;
+          if (wave2X1 > wave2X0 + 24) {
+            ctx.strokeStyle = 'rgba(191, 232, 242, 0.2)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(wave2X0, wave2Y);
+            ctx.quadraticCurveTo((wave2X0 + wave2X1) * 0.5, wave2Y + 4, wave2X1, wave2Y);
+            ctx.stroke();
+          }
+        }
+
+        const ringPhase = (wavePhase * 0.22 + i * 0.37) % 1;
+        if (ringPhase < 0.75) {
+          const rt = ringPhase / 0.75;
+          ctx.strokeStyle = `rgba(205, 240, 248, ${(1 - rt) * 0.22})`;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(
+            t.x + t.width * (0.3 + ((i * 0.23) % 0.45)),
+            t.y + t.height * (0.38 + ((i * 0.19) % 0.3)),
+            3 + rt * 11,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+        }
 
         // Raised earthen bund border
         ctx.strokeStyle = '#8b6847';
@@ -401,7 +446,26 @@
         }
         ctx.setLineDash([]);
 
-        // Animated water droplets flowing along the channel
+        // Animated water crest shimmer & droplets flowing along the channel
+        ctx.strokeStyle = overflowing
+          ? 'rgba(255, 255, 255, 0.48)'
+          : 'rgba(220, 248, 255, 0.34)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([8, 24]);
+        for (let s = 0; s < ch.points.length - 1; s += 1) {
+          const p0 = ch.points[s];
+          const p1 = ch.points[s + 1];
+          const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+          const dot = ((p1.x - p0.x) / segLen) * gVec.x + ((p1.y - p0.y) / segLen) * gVec.y;
+          const flowSign = dot >= -0.15 ? 1 : -1;
+          ctx.lineDashOffset = -board.flowOffset * ch.flowSpeed * 1.35 * flowSign + 12;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
         if (ch.particles && ch.particles.length > 0) {
           ctx.fillStyle = overflowing ? '#ffffff' : '#c9f2fc';
           for (let p = 0; p < ch.particles.length; p += 1) {
@@ -410,7 +474,15 @@
             const nx = -Math.sin(pos.angle) * pt.offset;
             const ny = Math.cos(pos.angle) * pt.offset;
             ctx.beginPath();
-            ctx.arc(pos.x + nx, pos.y + ny, pt.size, 0, Math.PI * 2);
+            ctx.ellipse(
+              pos.x + nx,
+              pos.y + ny,
+              pt.size * 1.35,
+              pt.size * 0.78,
+              pos.angle,
+              0,
+              Math.PI * 2
+            );
             ctx.fill();
           }
         }
@@ -418,8 +490,15 @@
         ctx.restore();
       }
 
-      // Upper spring source spout marker
+      // Upper spring source spout marker & outlet ripple
+      const spoutT = (board.ambientTime * 1.1) % 1;
       ctx.save();
+      ctx.strokeStyle = `rgba(191, 232, 242, ${(1 - spoutT) * 0.45})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(165, 93, 14 + spoutT * 18, 5 + spoutT * 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.fillStyle = '#4e3927';
       ctx.strokeStyle = '#9b7752';
       ctx.lineWidth = 2;
@@ -493,12 +572,24 @@
         const sp = splashes[i];
         const t = sp.life / sp.maxLife;
         const alpha = Math.max(0, 1 - t);
+        const angle = Math.atan2(sp.vy || 0, sp.vx || 1);
+        const r = sp.size * (1 - t * 0.35);
+
         ctx.fillStyle = sp.overflow
-          ? `rgba(220, 248, 255, ${alpha * 0.9})`
-          : `rgba(148, 224, 244, ${alpha * 0.75})`;
+          ? `rgba(220, 248, 255, ${alpha * 0.92})`
+          : `rgba(148, 224, 244, ${alpha * 0.78})`;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size * (1 - t * 0.4), 0, Math.PI * 2);
+        ctx.ellipse(sp.x, sp.y, r * 1.45, r * 0.75, angle, 0, Math.PI * 2);
         ctx.fill();
+
+        if (t < 0.45 && sp.overflow) {
+          const ringAlpha = (1 - t / 0.45) * 0.45;
+          ctx.strokeStyle = `rgba(191, 240, 252, ${ringAlpha})`;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, r + t * 14, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -566,8 +657,10 @@
 
       // Green highlight aura when scanned & verified safe by periscope vision
       if (alpha > 0.02) {
-        ctx.strokeStyle = `rgba(92, 214, 114, ${0.38 * alpha})`;
-        ctx.lineWidth = corridor.width + 14;
+        const glowPulse = 0.78 + Math.sin(board.ambientTime * 3.4) * 0.22;
+        const burst = corridor.revealPulse || 0;
+        ctx.strokeStyle = `rgba(118, 236, 146, ${(0.34 * glowPulse + burst * 0.34) * alpha})`;
+        ctx.lineWidth = corridor.width + 15 + burst * 10;
         this._tracePolyline(ctx, corridor.points);
         ctx.stroke();
       }
@@ -583,6 +676,17 @@
       ctx.lineWidth = corridor.width - 2;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
+
+      // Traveling soft safe-corridor bioluminescent shimmer
+      if (alpha > 0.25) {
+        ctx.strokeStyle = `rgba(216, 255, 224, ${0.42 * alpha})`;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([12, 26]);
+        ctx.lineDashOffset = -board.ambientTime * 34;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Plank seams
       ctx.strokeStyle =
@@ -718,8 +822,10 @@
       ctx.lineJoin = 'round';
 
       // Soft glowing water-cyan & safe-green reveal halo
-      ctx.strokeStyle = 'rgba(116, 226, 178, 0.36)';
-      ctx.lineWidth = corridor.width + 12;
+      const hiddenPulse = 0.8 + Math.sin(board.ambientTime * 3.8) * 0.2;
+      const hiddenBurst = corridor.revealPulse || 0;
+      ctx.strokeStyle = `rgba(116, 236, 186, ${0.36 * hiddenPulse + hiddenBurst * 0.3})`;
+      ctx.lineWidth = corridor.width + 14 + hiddenBurst * 10;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
@@ -890,18 +996,22 @@
           ctx.restore();
         }
 
-        // Sentry character (clean 2D terraced warden with clear detection area)
+        // Sentry character (clean 2D terraced warden with smooth patrol stride)
+        const strideBob = s.turning
+          ? 0
+          : Math.abs(Math.sin(board.ambientTime * 6.5 + i * 1.7)) * -2.2;
         ctx.save();
         ctx.translate(s.x, s.y);
 
         // Clear detection danger cone matching CollisionSystem visionRange & visionHalfAngle
         const range = s.visionRange || 86;
         const halfAngle = s.visionHalfAngle || 0.48;
+        const conePulse = 0.92 + Math.sin(board.ambientTime * 4 + i * 1.3) * 0.08;
         ctx.save();
         ctx.rotate(s.facing);
         const coneGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, range);
-        coneGrad.addColorStop(0, 'rgba(240, 96, 78, 0.44)');
-        coneGrad.addColorStop(0.7, 'rgba(235, 130, 82, 0.24)');
+        coneGrad.addColorStop(0, `rgba(240, 96, 78, ${0.44 * conePulse})`);
+        coneGrad.addColorStop(0.7, `rgba(235, 130, 82, ${0.24 * conePulse})`);
         coneGrad.addColorStop(1, 'rgba(235, 130, 82, 0.04)');
         ctx.fillStyle = coneGrad;
         ctx.beginPath();
@@ -924,11 +1034,13 @@
         ctx.arc(0, 0, s.radius + 2, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Shadow & body
+        // Shadow & walking bobbing body
         ctx.fillStyle = 'rgba(10, 12, 9, 0.35)';
         ctx.beginPath();
         ctx.ellipse(0, 11, 14, 6, 0, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.translate(0, strideBob);
 
         if (s.blockingVision) {
           ctx.strokeStyle = 'rgba(255, 115, 102, 0.85)';
@@ -954,9 +1066,14 @@
 
         const eyeX = Math.cos(s.facing) * 7;
         const eyeY = Math.sin(s.facing) * 7;
-        ctx.fillStyle = '#ffbf7a';
+        ctx.fillStyle = 'rgba(255, 191, 122, 0.35)';
         ctx.beginPath();
-        ctx.arc(eyeX, eyeY, 4, 0, Math.PI * 2);
+        ctx.arc(eyeX, eyeY, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffd59a';
+        ctx.beginPath();
+        ctx.arc(eyeX, eyeY, 3.8, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();
@@ -1113,6 +1230,24 @@
         ctx.arc(0, 0, 15, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+
+        // Smooth rotation sweep arc trail while prism turns toward targetAngle
+        const rotDelta = (prism.targetAngle || 0) - (prism.angle || 0);
+        if (Math.abs(rotDelta) > 0.015) {
+          ctx.strokeStyle = 'rgba(156, 238, 255, 0.68)';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(
+            0,
+            0,
+            prism.radius + 4,
+            prism.angle,
+            prism.targetAngle,
+            rotDelta < 0
+          );
+          ctx.stroke();
+        }
 
         // Rotatable crystal prism & directional indicator ray
         ctx.save();
@@ -1414,6 +1549,58 @@
       }
     }
 
+    _drawGravityTransition(ctx, board) {
+      if (!board.gravityShiftTimer || board.gravityShiftTimer <= 0) {
+        return;
+      }
+
+      const duration = board.gravityShiftDuration || 0.45;
+      const t = Math.max(0, Math.min(1, board.gravityShiftTimer / duration));
+      const alpha = Math.sin(t * Math.PI);
+      const angle = board.gravityAngle || 0;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+
+      ctx.save();
+
+      // Smooth peripheral gravity sweep glow around board edges
+      ctx.strokeStyle = `rgba(140, 232, 255, ${alpha * 0.45})`;
+      ctx.lineWidth = 6;
+      this._roundRect(ctx, 14, 14, 1252, 692, 20);
+      ctx.stroke();
+
+      // Subtle directional flow chevrons along top & bottom margins aligned to gravityAngle
+      ctx.strokeStyle = `rgba(182, 244, 255, ${alpha * 0.65})`;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      const anchors = [
+        { x: 220, y: 42 },
+        { x: 1060, y: 42 },
+        { x: 220, y: 678 },
+        { x: 1060, y: 678 },
+      ];
+      const slide = (1 - t) * 26;
+      for (let i = 0; i < anchors.length; i += 1) {
+        const a = anchors[i];
+        ctx.save();
+        ctx.translate(a.x + cos * slide, a.y + sin * slide);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-7, -6);
+        ctx.lineTo(3, 0);
+        ctx.lineTo(-7, 6);
+        ctx.moveTo(1, -6);
+        ctx.lineTo(11, 0);
+        ctx.lineTo(1, 6);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
     _drawGravityWarning(ctx, gameState, board) {
       if (
         gameState !== HillsidePaddy.GAME_STATES.PLAYING ||
@@ -1557,6 +1744,20 @@
 
       const t = fx.timer;
       ctx.save();
+
+      const particles = fx.particles || [];
+      for (let i = 0; i < particles.length; i += 1) {
+        const pt = particles[i];
+        const lifeT = pt.life / pt.maxLife;
+        const pAlpha = Math.max(0, 1 - lifeT);
+        ctx.globalAlpha = pAlpha;
+        ctx.fillStyle = pt.color || '#8cf0ae';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (1 - lifeT * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
       ctx.translate(fx.x, fx.y);
 
       for (let ring = 0; ring < 3; ring += 1) {

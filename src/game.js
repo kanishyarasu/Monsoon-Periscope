@@ -28,6 +28,7 @@
       this._unsubscribeState = null;
       this._loadedRunId = -1;
       this._keysDown = new Set();
+      this._needsRender = true;
 
       this._tick = (timestamp) => this._loop(timestamp);
       this._onPointerMove = (event) => this._handlePointerMove(event);
@@ -36,10 +37,16 @@
       this._onKeyDown = (event) => this._handleKeyDown(event);
       this._onKeyUp = (event) => this._handleKeyUp(event);
       this._onBlur = () => this._clearMovementKeys();
+      this._onResize = () => {
+        this._needsRender = true;
+      };
       this._onVisibilityChange = () => {
         this.sound.setDocumentHidden(Boolean(document.hidden));
         if (document.hidden) {
           this._clearMovementKeys();
+        } else {
+          this._needsRender = true;
+          this._lastTimestamp = global.performance.now();
         }
       };
       this._onFirstGesture = () => {
@@ -71,6 +78,7 @@
       global.addEventListener('keydown', this._onKeyDown);
       global.addEventListener('keyup', this._onKeyUp);
       global.addEventListener('blur', this._onBlur);
+      global.addEventListener('resize', this._onResize);
       document.addEventListener('visibilitychange', this._onVisibilityChange);
       document.addEventListener('pointerdown', this._onFirstGesture, { once: true });
       document.addEventListener('keydown', this._onFirstGesture, { once: true });
@@ -97,6 +105,7 @@
       global.removeEventListener('keydown', this._onKeyDown);
       global.removeEventListener('keyup', this._onKeyUp);
       global.removeEventListener('blur', this._onBlur);
+      global.removeEventListener('resize', this._onResize);
       document.removeEventListener('visibilitychange', this._onVisibilityChange);
       document.removeEventListener('pointerdown', this._onFirstGesture);
       document.removeEventListener('keydown', this._onFirstGesture);
@@ -130,6 +139,7 @@
     _handleStateChange(snapshot) {
       const { GAME_STATES } = HillsidePaddy;
       this._syncAudioWithSnapshot(snapshot);
+      this._needsRender = true;
 
       if (snapshot.state !== GAME_STATES.PLAYING) {
         this.board.clearHover();
@@ -326,9 +336,14 @@
 
       // Clamp delta time to avoid spikes after tab switching
       const dtSeconds = Math.min(Math.max(rawDt, 0), 0.05);
+      const isPaused =
+        this.stateManager.state === HillsidePaddy.GAME_STATES.PAUSED;
 
-      this.update(dtSeconds);
-      this.render();
+      if (!document.hidden && (!isPaused || this._needsRender)) {
+        this.update(dtSeconds);
+        this.render();
+        this._needsRender = !isPaused;
+      }
 
       this._rafId = global.requestAnimationFrame(this._tick);
     }

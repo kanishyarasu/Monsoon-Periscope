@@ -232,6 +232,8 @@ body {
   background: var(--bg-stat);
   border: 1px solid var(--border-cream);
   transition:
+    transform var(--ease-ui),
+    box-shadow var(--ease-ui),
     background-color var(--ease-ui),
     border-color var(--ease-ui);
 }

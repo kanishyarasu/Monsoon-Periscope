@@ -240,7 +240,9 @@
         const c = this.corridors[i];
         if (snapVisuals) {
           c.revealAlpha = c.detected ? 1 : 0;
+          c.revealPulse = 0;
         } else if (c.detected && !prevDetected.has(c.id)) {
+          c.revealPulse = 1;
           const mid = this._getPolylineMidpoint(c.points);
           const fxColor =
             c.type === 'blocked'
@@ -281,7 +283,7 @@
         this.detectionAlert.timer += dtSeconds;
       }
       if (this.levelCompleteFx) {
-        this.levelCompleteFx.timer += dtSeconds;
+        this._updateLevelCompleteFx(dtSeconds);
       }
 
       if (
@@ -289,6 +291,15 @@
         gameState === GAME_STATES.GAME_OVER ||
         gameState === GAME_STATES.LEVEL_COMPLETE
       ) {
+        if (gameState === GAME_STATES.LEVEL_COMPLETE) {
+          for (let i = this.rotationEffects.length - 1; i >= 0; i -= 1) {
+            const fx = this.rotationEffects[i];
+            fx.progress += dtSeconds / fx.duration;
+            if (fx.progress >= 1) {
+              this.rotationEffects.splice(i, 1);
+            }
+          }
+        }
         return {
           detected: false,
           overflowCritical: false,
@@ -343,6 +354,12 @@
           corridor.revealAlpha += delta * Math.min(1, dtSeconds * 7.5);
         } else {
           corridor.revealAlpha = target;
+        }
+        if (corridor.revealPulse > 0) {
+          corridor.revealPulse = Math.max(
+            0,
+            corridor.revealPulse - dtSeconds * 1.35
+          );
         }
       }
 
@@ -456,6 +473,10 @@
             x: this.exitPoint.x,
             y: this.exitPoint.y,
             timer: 0,
+            particles: this._createCompletionParticles(
+              this.exitPoint.x,
+              this.exitPoint.y
+            ),
           };
           this.rotationEffects.push({
             x: this.exitPoint.x,
@@ -479,6 +500,50 @@
         playerMoved: playerMoveResult,
         reason: detectionResult.reason,
       };
+    }
+
+    _createCompletionParticles(originX, originY) {
+      const colors = ['#8cf0ae', '#ffd98a', '#9ceeff', '#f5f0e1'];
+      const particles = [];
+      for (let i = 0; i < 28; i += 1) {
+        const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.25;
+        const speed = 55 + Math.random() * 115;
+        particles.push({
+          x: originX,
+          y: originY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 35,
+          life: 0,
+          maxLife: 0.95 + Math.random() * 0.75,
+          size: 2.5 + Math.random() * 3.2,
+          color: colors[i % colors.length],
+        });
+      }
+      return particles;
+    }
+
+    _updateLevelCompleteFx(dtSeconds) {
+      const fx = this.levelCompleteFx;
+      if (!fx) {
+        return;
+      }
+      fx.timer += dtSeconds;
+      const particles = fx.particles;
+      if (!particles) {
+        return;
+      }
+      for (let i = particles.length - 1; i >= 0; i -= 1) {
+        const pt = particles[i];
+        pt.life += dtSeconds;
+        if (pt.life >= pt.maxLife) {
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.vx *= Math.max(0, 1 - dtSeconds * 1.4);
+        pt.vy = pt.vy * Math.max(0, 1 - dtSeconds * 0.8) + 42 * dtSeconds;
+        pt.x += pt.vx * dtSeconds;
+        pt.y += pt.vy * dtSeconds;
+      }
     }
 
     _recordTraversedCorridors() {
