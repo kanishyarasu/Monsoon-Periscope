@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hillside Paddy Sluices</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <div id="app" class="app-shell" data-game-state="MENU">
     <!-- Separate Game HUD Section -->
@@ -14,7 +16,8 @@
       <div class="hud-zone hud-zone-left">
         <div class="hud-brand">
           <span class="hud-emblem" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 17c3-2 6-2 9 0s5 2 7 0" />
               <path d="M5 12c2.5-1.5 5-1.5 7.5 0s4.5 1.5 6.5 0" />
               <path d="M12 4v6" />
@@ -40,7 +43,8 @@
       <div class="hud-zone hud-zone-center" aria-label="Level Metrics">
         <div class="hud-stat-card" title="Current Score">
           <span class="hud-stat-icon icon-score" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 3 14.8 8.7 21 9.6 16.5 14 17.6 20.2 12 17.3 6.4 20.2 7.5 14 3 9.6 9.2 8.7 12 3" />
             </svg>
           </span>
@@ -52,7 +56,8 @@
 
         <div class="hud-stat-card" id="hud-actions-card" title="Actions Taken">
           <span class="hud-stat-icon icon-moves" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14" />
               <path d="M13 6l6 6-6 6" />
             </svg>
@@ -63,9 +68,11 @@
           </div>
         </div>
 
-        <div class="hud-stat-card hud-water-card" id="hud-water-card" title="Paddy Water Level (Critical overflow at 100%)">
+        <div class="hud-stat-card hud-water-card" id="hud-water-card"
+          title="Paddy Water Level (Critical overflow at 100%)">
           <span class="hud-stat-icon icon-water" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3.5C12 3.5 6.5 10 6.5 14.2a5.5 5.5 0 0 0 11 0C17.5 10 12 3.5 12 3.5z" />
             </svg>
           </span>
@@ -74,22 +81,18 @@
               <span class="hud-stat-label">Water</span>
               <span id="hud-water-value" class="hud-stat-value">0%</span>
             </div>
-            <div
-              class="water-meter"
-              role="progressbar"
-              aria-label="Water Level"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="0"
-            >
+            <div class="water-meter" role="progressbar" aria-label="Water Level" aria-valuemin="0" aria-valuemax="100"
+              aria-valuenow="0">
               <div id="hud-water-fill" class="water-meter-fill"></div>
             </div>
           </div>
         </div>
 
-        <div class="hud-stat-card hud-gravity-card" id="hud-gravity-card" title="Current Gravity Direction (shifts 90° clockwise every 5 actions)">
+        <div class="hud-stat-card hud-gravity-card" id="hud-gravity-card"
+          title="Current Gravity Direction (shifts 90° clockwise every 5 actions)">
           <span id="hud-gravity-badge" class="gravity-arrow-badge" data-direction="DOWN" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 5v14" />
               <path d="M6.5 13.5L12 19l5.5-5.5" />
             </svg>
@@ -106,36 +109,27 @@
 
       <!-- Right: Clean Toolbar (Pause, Restart, Sound) -->
       <nav class="hud-zone hud-toolbar" aria-label="Game Controls">
-        <button
-          id="btn-hud-pause"
-          class="toolbar-btn"
-          type="button"
-          title="Pause or Resume (P / Esc)"
-          aria-label="Pause Game"
-          disabled
-        >
+        <button id="btn-hud-pause" class="toolbar-btn" type="button" title="Pause or Resume (P / Esc)"
+          aria-label="Pause Game" disabled>
           <span class="toolbar-icon" aria-hidden="true">
-            <svg id="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg id="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="5" width="4" height="14" rx="1" />
               <rect x="14" y="5" width="4" height="14" rx="1" />
             </svg>
-            <svg id="icon-play-resume" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <svg id="icon-play-resume" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
               <polygon points="7 5 19 12 7 19 7 5" />
             </svg>
           </span>
           <span id="label-hud-pause" class="toolbar-label">Pause</span>
         </button>
 
-        <button
-          id="btn-hud-restart"
-          class="toolbar-btn"
-          type="button"
-          title="Restart Current Terrace"
-          aria-label="Restart Level"
-          disabled
-        >
+        <button id="btn-hud-restart" class="toolbar-btn" type="button" title="Restart Current Terrace"
+          aria-label="Restart Level" disabled>
           <span class="toolbar-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
               <path d="M3 3v5h5" />
             </svg>
@@ -143,21 +137,17 @@
           <span class="toolbar-label">Restart</span>
         </button>
 
-        <button
-          id="btn-hud-sound"
-          class="toolbar-btn"
-          type="button"
-          title="Toggle Sound"
-          aria-label="Toggle Sound"
-          aria-pressed="true"
-        >
+        <button id="btn-hud-sound" class="toolbar-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound"
+          aria-pressed="true">
           <span class="toolbar-icon" aria-hidden="true">
-            <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
               <path d="M15.5 8.5a5 5 0 0 1 0 7" />
               <path d="M18.5 5.5a9 9 0 0 1 0 13" />
             </svg>
-            <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
               <line x1="22" y1="9" x2="16" y2="15" />
               <line x1="16" y1="9" x2="22" y2="15" />
@@ -174,11 +164,7 @@
         <canvas id="game-canvas" aria-label="Hillside Paddy Sluices Playfield"></canvas>
 
         <!-- Title / MENU Screen Overlay -->
-        <section
-          id="overlay-menu"
-          class="overlay overlay-menu"
-          aria-labelledby="title-heading"
-        >
+        <section id="overlay-menu" class="overlay overlay-menu" aria-labelledby="title-heading">
           <div class="overlay-card menu-card">
             <p class="eyebrow">Monsoon Terrace Management</p>
             <h1 id="title-heading" class="game-title">Hillside Paddy Sluices</h1>
@@ -201,12 +187,7 @@
         </section>
 
         <!-- PAUSED Screen Overlay -->
-        <section
-          id="overlay-paused"
-          class="overlay overlay-paused"
-          aria-labelledby="paused-heading"
-          hidden
-        >
+        <section id="overlay-paused" class="overlay overlay-paused" aria-labelledby="paused-heading" hidden>
           <div class="overlay-card">
             <p class="eyebrow">Monsoon Paused</p>
             <h2 id="paused-heading" class="overlay-heading">Resting by the Sluice</h2>
@@ -225,12 +206,8 @@
         </section>
 
         <!-- LEVEL_COMPLETE Screen Overlay -->
-        <section
-          id="overlay-level-complete"
-          class="overlay overlay-level-complete"
-          aria-labelledby="level-complete-heading"
-          hidden
-        >
+        <section id="overlay-level-complete" class="overlay overlay-level-complete"
+          aria-labelledby="level-complete-heading" hidden>
           <div class="overlay-card">
             <p class="eyebrow">Harvest Nourished</p>
             <h2 id="level-complete-heading" class="overlay-heading">Terrace Balanced</h2>
@@ -249,12 +226,7 @@
         </section>
 
         <!-- GAME_OVER Screen Overlay -->
-        <section
-          id="overlay-game-over"
-          class="overlay overlay-game-over"
-          aria-labelledby="game-over-heading"
-          hidden
-        >
+        <section id="overlay-game-over" class="overlay overlay-game-over" aria-labelledby="game-over-heading" hidden>
           <div class="overlay-card">
             <p class="eyebrow">Terrace Breached</p>
             <h2 id="game-over-heading" class="overlay-heading">Monsoon Overflow</h2>
@@ -288,4 +260,5 @@
   <script defer src="src/game.js"></script>
   <script defer src="src/main.js"></script>
 </body>
+
 </html>
