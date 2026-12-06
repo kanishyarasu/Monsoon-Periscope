@@ -74,6 +74,7 @@
       // Overlay action buttons
       this.btnPlay = document.getElementById('btn-play');
       this.btnResume = document.getElementById('btn-resume');
+      this.btnPausedRestart = document.getElementById('btn-paused-restart');
       this.btnPausedMenu = document.getElementById('btn-paused-menu');
       this.btnNextLevel = document.getElementById('btn-next-level');
       this.btnReplayLevel = document.getElementById('btn-replay-level');
@@ -258,10 +259,12 @@
       this.iconSoundOn.hidden = !soundEnabled;
       this.iconSoundOff.hidden = soundEnabled;
 
-      // Sync Overlays
+      // Sync Overlays with smooth transitions & screen-reader visibility
       Object.entries(this.overlays).forEach(([overlayState, element]) => {
         if (element) {
-          element.hidden = overlayState !== state;
+          const isHidden = overlayState !== state;
+          element.hidden = isHidden;
+          element.setAttribute('aria-hidden', String(isHidden));
         }
       });
 
@@ -514,6 +517,12 @@
       this.btnResume.addEventListener('click', () => {
         this.stateManager.resume();
       });
+
+      if (this.btnPausedRestart) {
+        this.btnPausedRestart.addEventListener('click', () => {
+          this.stateManager.retryLevel();
+        });
+      }
 
       this.btnPausedMenu.addEventListener('click', () => {
         this.stateManager.returnToMenu();

@@ -463,6 +463,7 @@
 
     returnToMenu() {
       const previousState = this._state;
+      this._runId += 1;
       this._resetLevelMetrics();
       this._state = HillsidePaddy.GAME_STATES.MENU;
       this._emit(previousState);
