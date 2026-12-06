@@ -188,6 +188,7 @@
         this._drawRotationEffects(ctx, board);
         this._drawGravityTransition(ctx, board);
         this._drawGravityWarning(ctx, gameState, board);
+        this._drawWaterWarning(ctx, gameState, board);
         this._drawObjectiveBanner(ctx, gameState, board);
 
         ctx.restore();
@@ -1031,16 +1032,24 @@
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 128, 108, 0.65)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(255, 138, 118, 0.8)';
+        ctx.lineWidth = 1.9;
         ctx.setLineDash([4, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Central sightline axis tick inside danger cone for clear facing readability
+        ctx.strokeStyle = `rgba(255, 168, 146, ${0.42 * conePulse})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(range * 0.92, 0);
+        ctx.stroke();
         ctx.restore();
 
         // Subtle danger proximity ring around sentry body
-        ctx.strokeStyle = 'rgba(240, 108, 88, 0.45)';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(255, 118, 98, 0.58)';
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
         ctx.arc(0, 0, s.radius + 2, 0, Math.PI * 2);
         ctx.stroke();
@@ -1653,6 +1662,58 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(
         `GRAVITY SHIFT NEXT ACTION \u2192 ${nextLabel.toUpperCase()}`,
+        640,
+        boxY + boxH * 0.5
+      );
+
+      ctx.restore();
+    }
+
+    _drawWaterWarning(ctx, gameState, board) {
+      if (
+        gameState !== HillsidePaddy.GAME_STATES.PLAYING ||
+        (board.waterLevel || 0) < 70
+      ) {
+        return;
+      }
+
+      const pct = Math.min(100, Math.round(board.waterLevel));
+      const isCritical = pct >= 85;
+      const pulse = 0.55 + Math.sin(board.ambientTime * (isCritical ? 8 : 5)) * 0.35;
+
+      ctx.save();
+
+      if (isCritical) {
+        ctx.strokeStyle = `rgba(240, 96, 80, ${0.35 + pulse * 0.35})`;
+        ctx.lineWidth = 5;
+        this._roundRect(ctx, 12, 12, 1256, 696, 20);
+        ctx.stroke();
+      }
+
+      const boxW = 340;
+      const boxH = 28;
+      const boxX = (1280 - boxW) * 0.5;
+      const boxY = board.gravityWarning ? 60 : 24;
+
+      ctx.fillStyle = isCritical
+        ? 'rgba(58, 22, 20, 0.92)'
+        : 'rgba(46, 34, 18, 0.9)';
+      ctx.strokeStyle = isCritical
+        ? `rgba(255, 126, 110, ${0.7 + pulse * 0.3})`
+        : `rgba(242, 184, 92, ${0.65 + pulse * 0.25})`;
+      ctx.lineWidth = 1.6;
+      this._roundRect(ctx, boxX, boxY, boxW, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isCritical ? '#ffb2a6' : '#ffd58f';
+      ctx.font = '700 11.5px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        isCritical
+          ? `DANGER: CRITICAL WATER OVERFLOW (${pct}%)`
+          : `HIGH WATER RUNOFF (${pct}%) \u00b7 ALIGN SLUICES`,
         640,
         boxY + boxH * 0.5
       );

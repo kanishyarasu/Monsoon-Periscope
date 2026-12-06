@@ -2,6 +2,7 @@
   'use strict';
 
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
+  const TUTORIAL_STORAGE_KEY = 'hillside_paddy_sluices_tutorial_v1';
 
   /**
    * Synchronizes the separate HUD section and overlay screens with GameStateManager.
@@ -90,6 +91,22 @@
       this.btnCompleteMenu = document.getElementById('btn-complete-menu');
       this.btnRetry = document.getElementById('btn-retry');
       this.btnGameOverMenu = document.getElementById('btn-gameover-menu');
+
+      this.btnHudHelp = document.getElementById('btn-hud-help');
+      this.menuSelectedLevelInfo = document.getElementById('menu-selected-level-info');
+      this.btnOpenTutorial = document.getElementById('btn-open-tutorial');
+      this.overlayTutorial = document.getElementById('overlay-tutorial');
+      this.btnTutorialClose = document.getElementById('btn-tutorial-close');
+
+      this.overlayConfirm = document.getElementById('overlay-confirm');
+      this.confirmHeading = document.getElementById('confirm-heading');
+      this.confirmMessage = document.getElementById('confirm-message');
+      this.btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+      this.btnConfirmAccept = document.getElementById('btn-confirm-accept');
+
+      this._pendingConfirmAction = null;
+      this._resumeAfterModal = false;
+      this._startAfterTutorial = false;
 
       this._unsubscribe = null;
       this._displayedScore = this.stateManager.score || 0;
@@ -302,6 +319,9 @@
       this._updateMenuLevelDots(level, highestUnlockedLevel, completedLevels, bestStars);
       if (this.menuProgressText) {
         this.menuProgressText.textContent = `9 Hillside Terraces \u00b7 ${completedCount} / ${TOTAL_LEVELS} Done \u00b7 ${totalStars} / ${maxStars} \u2605`;
+      }
+      if (this.menuSelectedLevelInfo) {
+        this.menuSelectedLevelInfo.textContent = `Selected: Terrace ${level} \u00b7 ${levelConfig.name} (${levelConfig.monsoonLabel})`;
       }
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
 
@@ -554,11 +574,160 @@
       this._setAudioPopoverOpen(false);
     }
 
+    _hasSeenTutorial() {
+      try {
+        return Boolean(
+          global.localStorage &&
+            global.localStorage.getItem(TUTORIAL_STORAGE_KEY) === '1'
+        );
+      } catch (_) {
+        return true;
+      }
+    }
+
+    _markTutorialSeen() {
+      try {
+        if (global.localStorage) {
+          global.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1');
+        }
+      } catch (_) {
+        // Ignore storage restrictions
+      }
+    }
+
+    _openTutorial(startGameOnClose = false) {
+      if (!this.overlayTutorial) {
+        if (startGameOnClose) {
+          this.stateManager.startGame(this.stateManager.currentLevel);
+        }
+        return;
+      }
+      this._startAfterTutorial = Boolean(startGameOnClose);
+      if (
+        !startGameOnClose &&
+        this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING
+      ) {
+        this._resumeAfterModal = true;
+        this.stateManager.pause();
+      }
+      this.overlayTutorial.hidden = false;
+      this.overlayTutorial.setAttribute('aria-hidden', 'false');
+    }
+
+    _closeTutorial() {
+      if (this.overlayTutorial) {
+        this.overlayTutorial.hidden = true;
+        this.overlayTutorial.setAttribute('aria-hidden', 'true');
+      }
+      this._markTutorialSeen();
+      const shouldStart = this._startAfterTutorial;
+      const shouldResume = this._resumeAfterModal;
+      this._startAfterTutorial = false;
+      this._resumeAfterModal = false;
+
+      if (shouldStart) {
+        this.stateManager.startGame(this.stateManager.currentLevel);
+      } else if (
+        shouldResume &&
+        this.stateManager.state === HillsidePaddy.GAME_STATES.PAUSED
+      ) {
+        this.stateManager.resume();
+      }
+    }
+
+    _openConfirm({ heading, message, acceptLabel, onAccept }) {
+      if (!this.overlayConfirm) {
+        if (typeof onAccept === 'function') {
+          onAccept();
+        }
+        return;
+      }
+      if (this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING) {
+        this._resumeAfterModal = true;
+        this.stateManager.pause();
+      }
+      if (this.confirmHeading) {
+        this.confirmHeading.textContent = heading || 'Confirm Action';
+      }
+      if (this.confirmMessage) {
+        this.confirmMessage.textContent = message || '';
+      }
+      if (this.btnConfirmAccept) {
+        this.btnConfirmAccept.textContent = acceptLabel || 'Confirm';
+      }
+      this._pendingConfirmAction = typeof onAccept === 'function' ? onAccept : null;
+      this.overlayConfirm.hidden = false;
+      this.overlayConfirm.setAttribute('aria-hidden', 'false');
+    }
+
+    _closeConfirm(executeAction = false) {
+      const action = executeAction ? this._pendingConfirmAction : null;
+      const shouldResume = !executeAction && this._resumeAfterModal;
+      this._pendingConfirmAction = null;
+      this._resumeAfterModal = false;
+
+      if (this.overlayConfirm) {
+        this.overlayConfirm.hidden = true;
+        this.overlayConfirm.setAttribute('aria-hidden', 'true');
+      }
+
+      if (action) {
+        action();
+      } else if (
+        shouldResume &&
+        this.stateManager.state === HillsidePaddy.GAME_STATES.PAUSED
+      ) {
+        this.stateManager.resume();
+      }
+    }
+
     _bindEvents() {
       this.btnPlay.addEventListener('click', () => {
         this._playClickSound();
+        if (!this._hasSeenTutorial() && this.stateManager.currentLevel === 1) {
+          this._openTutorial(true);
+          return;
+        }
         this.stateManager.startGame(this.stateManager.currentLevel);
       });
+
+      if (this.btnOpenTutorial) {
+        this.btnOpenTutorial.addEventListener('click', () => {
+          this._playClickSound();
+          this._openTutorial(false);
+        });
+      }
+
+      if (this.btnHudHelp) {
+        this.btnHudHelp.addEventListener('click', (event) => {
+          if (event.detail > 0) {
+            this.btnHudHelp.blur();
+          }
+          this._playClickSound();
+          this._openTutorial(false);
+        });
+      }
+
+      if (this.btnTutorialClose) {
+        this.btnTutorialClose.addEventListener('click', () => {
+          this._playClickSound();
+          this._closeTutorial();
+        });
+      }
+
+      if (this.btnConfirmCancel) {
+        this.btnConfirmCancel.addEventListener('click', () => {
+          this._playClickSound();
+          this._closeConfirm(false);
+        });
+      }
+
+      if (this.btnConfirmAccept) {
+        this.btnConfirmAccept.addEventListener('click', () => {
+          this._playClickSound();
+          this._closeConfirm(true);
+        });
+      }
 
       this.btnHudPause.addEventListener('click', (event) => {
         if (event.detail > 0) {
@@ -578,7 +747,12 @@
         }
         this._playClickSound();
         if (this.stateManager.state !== HillsidePaddy.GAME_STATES.MENU) {
-          this.stateManager.retryLevel();
+          this._openConfirm({
+            heading: 'Restart Terrace?',
+            message: `Reset Level ${this.stateManager.currentLevel} water, actions, and positions from the start?`,
+            acceptLabel: 'Restart',
+            onAccept: () => this.stateManager.retryLevel(),
+          });
         }
       });
 
@@ -639,13 +813,23 @@
       if (this.btnPausedRestart) {
         this.btnPausedRestart.addEventListener('click', () => {
           this._playClickSound();
-          this.stateManager.retryLevel();
+          this._openConfirm({
+            heading: 'Restart Terrace?',
+            message: `Reset Level ${this.stateManager.currentLevel} from its initial state?`,
+            acceptLabel: 'Restart',
+            onAccept: () => this.stateManager.retryLevel(),
+          });
         });
       }
 
       this.btnPausedMenu.addEventListener('click', () => {
         this._playClickSound();
-        this.stateManager.returnToMenu();
+        this._openConfirm({
+          heading: 'Return to Main Menu?',
+          message: 'Your unlocked levels and saved scores stay safe, while this active attempt ends.',
+          acceptLabel: 'Main Menu',
+          onAccept: () => this.stateManager.returnToMenu(),
+        });
       });
 
       this.btnNextLevel.addEventListener('click', () => {
@@ -680,8 +864,24 @@
     }
 
     _handleKeyDown(event) {
-      if (event.key === 'Escape' && this.audioPopover && !this.audioPopover.hidden) {
-        this._setAudioPopoverOpen(false);
+      if (event.key === 'Escape') {
+        if (this.overlayConfirm && !this.overlayConfirm.hidden) {
+          this._closeConfirm(false);
+          return;
+        }
+        if (this.overlayTutorial && !this.overlayTutorial.hidden) {
+          this._closeTutorial();
+          return;
+        }
+        if (this.audioPopover && !this.audioPopover.hidden) {
+          this._setAudioPopoverOpen(false);
+          return;
+        }
+      }
+      if (
+        (this.overlayConfirm && !this.overlayConfirm.hidden) ||
+        (this.overlayTutorial && !this.overlayTutorial.hidden)
+      ) {
         return;
       }
       if (event.key === 'Escape' || event.key === 'p' || event.key === 'P') {

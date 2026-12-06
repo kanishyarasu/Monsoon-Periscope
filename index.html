@@ -140,6 +140,19 @@
           <span class="toolbar-label">Restart</span>
         </button>
 
+        <button id="btn-hud-help" class="toolbar-btn" type="button" title="How to Play & Controls"
+          aria-label="How to Play">
+          <span class="toolbar-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.4 9.5a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.3-2.6 3.8" />
+              <circle cx="12" cy="17.2" r="0.6" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="toolbar-label">Guide</span>
+        </button>
+
         <button id="btn-hud-sound" class="toolbar-btn" type="button" title="Mute or Unmute Audio"
           aria-label="Toggle Sound" aria-pressed="true">
           <span class="toolbar-icon" aria-hidden="true">
@@ -218,11 +231,21 @@
               <span id="menu-progress-text" class="level-preview-label">9 Hillside Terraces &middot; 0 / 9
                 Completed</span>
               <div id="menu-level-dots" class="level-dots" role="group" aria-label="Select Unlocked Level"></div>
+              <span id="menu-selected-level-info" class="menu-selected-level">Selected: Terrace 1 &middot; Cloudbreak Ridge</span>
+            </div>
+
+            <div class="menu-quick-guide" aria-label="Quick Controls Summary">
+              <span><strong>Prisms:</strong> Click/Tap or R/Space</span>
+              <span><strong>Gravity:</strong> Rotates every 5 actions</span>
+              <span><strong>Move:</strong> WASD/Arrows or Tap/Drag</span>
             </div>
 
             <div class="overlay-actions">
               <button id="btn-play" class="btn btn-primary" type="button">
                 Play
+              </button>
+              <button id="btn-open-tutorial" class="btn btn-secondary" type="button">
+                How to Play
               </button>
             </div>
           </div>
@@ -338,6 +361,70 @@
               </button>
               <button id="btn-gameover-menu" class="btn btn-secondary" type="button">
                 Main Menu
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- How to Play / Tutorial Modal -->
+        <section id="overlay-tutorial" class="overlay overlay-modal" role="dialog" aria-modal="true"
+          aria-labelledby="tutorial-heading" hidden>
+          <div class="overlay-card tutorial-card">
+            <p class="eyebrow">Field Manual</p>
+            <h2 id="tutorial-heading" class="overlay-heading">How to Play</h2>
+            <div class="tutorial-grid">
+              <article class="tutorial-step">
+                <span class="tutorial-badge tutorial-badge-prism" aria-hidden="true">1</span>
+                <div class="tutorial-copy">
+                  <h3>Rotate Prisms &amp; Periscopes</h3>
+                  <p>Click or tap prism stalks (or press <strong>Q/E</strong> then <strong>R/Space</strong>) to steer vision rays and reveal green safe paths.</p>
+                </div>
+              </article>
+              <article class="tutorial-step">
+                <span class="tutorial-badge tutorial-badge-gravity" aria-hidden="true">2</span>
+                <div class="tutorial-copy">
+                  <h3>5-Action Gravity Shifts</h3>
+                  <p>Every <strong>5 prism or sluice actions</strong>, gravity rotates 90&deg; clockwise (Down &rarr; Left &rarr; Up &rarr; Right), redirecting water and crates.</p>
+                </div>
+              </article>
+              <article class="tutorial-step">
+                <span class="tutorial-badge tutorial-badge-water" aria-hidden="true">3</span>
+                <div class="tutorial-copy">
+                  <h3>Align Sluice Gates</h3>
+                  <p>Click or tap wooden sluices to match the gravity arrow so runoff drains safely before corridors flood or overflow reaches 100%.</p>
+                </div>
+              </article>
+              <article class="tutorial-step">
+                <span class="tutorial-badge tutorial-badge-stealth" aria-hidden="true">4</span>
+                <div class="tutorial-copy">
+                  <h3>Navigate to Sanctuary Exit</h3>
+                  <p>Use <strong>WASD / Arrow keys</strong> or <strong>Tap / Drag</strong> along revealed green paths while staying outside red sentry cones.</p>
+                </div>
+              </article>
+            </div>
+            <div class="overlay-actions">
+              <button id="btn-tutorial-close" class="btn btn-primary" type="button">
+                Got It
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Confirmation Dialog (Restart / Main Menu) -->
+        <section id="overlay-confirm" class="overlay overlay-modal" role="dialog" aria-modal="true"
+          aria-labelledby="confirm-heading" hidden>
+          <div class="overlay-card confirm-card">
+            <p class="eyebrow">Confirm Action</p>
+            <h2 id="confirm-heading" class="overlay-heading">Restart Terrace?</h2>
+            <p id="confirm-message" class="overlay-text">
+              Your current progress on this terrace will be reset.
+            </p>
+            <div class="overlay-actions">
+              <button id="btn-confirm-cancel" class="btn btn-secondary" type="button">
+                Cancel
+              </button>
+              <button id="btn-confirm-accept" class="btn btn-primary" type="button">
+                Confirm
               </button>
             </div>
           </div>
