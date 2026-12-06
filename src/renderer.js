@@ -161,7 +161,9 @@
         this._drawCorridors(ctx, board);
         this._drawBoardTerraces(ctx, board);
         this._drawSluiceGates(ctx, board);
+        this._drawObstacles(ctx, board);
         this._drawPrismPeriscopeLinks(ctx, board);
+        this._drawVisionRays(ctx, board);
         this._drawSentries(ctx, board);
         this._drawPeriscopes(ctx, board);
         this._drawPrismStalks(ctx, board);
@@ -416,30 +418,49 @@
         } else if (corridor.type === 'blocked') {
           this._drawBlockedPath(ctx, corridor);
         } else if (corridor.type === 'hidden') {
-          this._drawHiddenCorridor(ctx, corridor);
+          this._drawHiddenCorridor(ctx, corridor, board);
         }
       }
     }
 
     _drawSafeCorridor(ctx, corridor) {
+      const alpha = corridor.revealAlpha || 0;
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
+      // Green highlight aura when scanned & verified safe by periscope vision
+      if (alpha > 0.02) {
+        ctx.strokeStyle = `rgba(92, 214, 114, ${0.38 * alpha})`;
+        ctx.lineWidth = corridor.width + 14;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+      }
+
       // Bamboo rails
-      ctx.strokeStyle = '#6f5033';
+      ctx.strokeStyle = alpha > 0.25 ? '#2f6e3a' : '#6f5033';
       ctx.lineWidth = corridor.width + 6;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
-      // Soft cream / pale bamboo walkway
-      ctx.strokeStyle = '#cbb994';
+      // Walkway deck: transitions smoothly from neutral bamboo cream to vibrant safe green
+      ctx.strokeStyle = alpha > 0.25 ? '#59c76b' : '#cbb994';
       ctx.lineWidth = corridor.width - 2;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
+      if (alpha > 0.02 && alpha < 1) {
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#59c76b';
+        ctx.lineWidth = corridor.width - 2;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
       // Plank seams
-      ctx.strokeStyle = 'rgba(90, 64, 42, 0.45)';
+      ctx.strokeStyle =
+        alpha > 0.25 ? 'rgba(24, 64, 32, 0.45)' : 'rgba(90, 64, 42, 0.45)';
       ctx.lineWidth = 2;
       ctx.setLineDash([2, 12]);
       this._tracePolyline(ctx, corridor.points);
@@ -449,40 +470,49 @@
       // Safe green marker pips at corridor ends
       const start = corridor.points[0];
       const end = corridor.points[corridor.points.length - 1];
-      ctx.fillStyle = '#8cc275';
+      ctx.fillStyle = alpha > 0.25 ? '#b6f7bf' : '#8cc275';
       ctx.beginPath();
-      ctx.arc(start.x, start.y, 4.5, 0, Math.PI * 2);
-      ctx.arc(end.x, end.y, 4.5, 0, Math.PI * 2);
+      ctx.arc(start.x, start.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
+      ctx.arc(end.x, end.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
     }
 
     _drawBlockedPath(ctx, corridor) {
+      const alpha = corridor.revealAlpha || 0;
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Muted earth bed
-      ctx.strokeStyle = '#3f3023';
+      // Red warning glow when detected by vision
+      if (alpha > 0.02) {
+        ctx.strokeStyle = `rgba(235, 86, 74, ${0.42 * alpha})`;
+        ctx.lineWidth = corridor.width + 14;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+      }
+
+      // Dark red-tinted earth bed
+      ctx.strokeStyle = alpha > 0.25 ? '#612520' : '#4a2924';
       ctx.lineWidth = corridor.width;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
-      // Dashed hazard track
-      ctx.strokeStyle = 'rgba(186, 118, 86, 0.45)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 8]);
+      // Red danger dashed track
+      ctx.strokeStyle = alpha > 0.25 ? '#ff7466' : 'rgba(224, 94, 82, 0.72)';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([7, 7]);
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Central boulder & crossed timber barricade
+      // Central boulder & red crossed timber barricade
       const mid = this._getPolylineMidpoint(corridor.points);
       ctx.translate(mid.x, mid.y);
 
-      ctx.fillStyle = '#5c5248';
-      ctx.strokeStyle = '#2d241c';
+      ctx.fillStyle = '#5c4d49';
+      ctx.strokeStyle = alpha > 0.25 ? '#ff7466' : '#2d241c';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(-6, 2, 10, 0, Math.PI * 2);
@@ -490,9 +520,9 @@
       ctx.fill();
       ctx.stroke();
 
-      // Crossed timber X barrier
-      ctx.strokeStyle = '#c77c57';
-      ctx.lineWidth = 4;
+      // Prominent red X barricade
+      ctx.strokeStyle = alpha > 0.25 ? '#ff877a' : '#e05a4d';
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
       ctx.moveTo(-13, -10);
       ctx.lineTo(13, 10);
@@ -503,38 +533,148 @@
       ctx.restore();
     }
 
-    _drawHiddenCorridor(ctx, corridor) {
+    _drawHiddenCorridor(ctx, corridor, board) {
       const alpha = corridor.revealAlpha || 0;
+      // Keep hidden areas concealed until detected by aligned periscope vision
+      if (alpha <= 0.01) {
+        return;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Soft glowing water-cyan & safe-green reveal halo
+      ctx.strokeStyle = 'rgba(116, 226, 178, 0.36)';
+      ctx.lineWidth = corridor.width + 12;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Revealed stepping-stone bridge
+      ctx.strokeStyle = '#6fe3b4';
+      ctx.lineWidth = corridor.width - 4;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#d9fff0';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 10]);
+      ctx.lineDashOffset = -(board ? board.ambientTime * 28 : 0);
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    _drawObstacles(ctx, board) {
+      if (!board.obstacles) {
+        return;
+      }
+
+      for (let i = 0; i < board.obstacles.length; i += 1) {
+        const obs = board.obstacles[i];
+        // Corridor barricades already draw boulders on blocked corridors; draw standalone obstacles here
+        if (obs.corridorId) {
+          continue;
+        }
+
+        ctx.save();
+        ctx.translate(obs.x, obs.y);
+
+        if (obs.blockingVision) {
+          ctx.strokeStyle = 'rgba(255, 115, 102, 0.75)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, obs.radius + 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = '#5c4e48';
+        ctx.strokeStyle = obs.blockingVision ? '#ff7466' : '#2d241c';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(-3, 2, obs.radius * 0.72, 0, Math.PI * 2);
+        ctx.arc(5, -2, obs.radius * 0.58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e05a4d';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-8, -7);
+        ctx.lineTo(8, 7);
+        ctx.moveTo(8, -7);
+        ctx.lineTo(-8, 7);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    _drawVisionRays(ctx, board) {
+      const rays = board.visionRays || [];
+      const impacts = board.visionImpacts || [];
+
+      if (rays.length === 0) {
+        return;
+      }
+
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Faint misty silhouette when concealed
-      ctx.strokeStyle = `rgba(191, 232, 242, ${0.18 + alpha * 0.25})`;
-      ctx.lineWidth = corridor.width - 4;
-      ctx.setLineDash([7, 9]);
-      this._tracePolyline(ctx, corridor.points);
-      ctx.stroke();
+      // Outer optical vision glow
+      ctx.strokeStyle = 'rgba(107, 192, 214, 0.24)';
+      ctx.lineWidth = 14;
+      for (let i = 0; i < rays.length; i += 1) {
+        const seg = rays[i];
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+
+      // Inner focused beam
+      ctx.strokeStyle = 'rgba(191, 240, 250, 0.75)';
+      ctx.lineWidth = 3.5;
+      for (let i = 0; i < rays.length; i += 1) {
+        const seg = rays[i];
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+
+      // Animated directional shimmer pulses along the vision rays
+      ctx.strokeStyle = 'rgba(245, 252, 255, 0.92)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([10, 18]);
+      ctx.lineDashOffset = -board.ambientTime * 72;
+      for (let i = 0; i < rays.length; i += 1) {
+        const seg = rays[i];
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
 
-      // Illuminated secret bridge when revealed by periscope
-      if (alpha > 0.03) {
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = 'rgba(107, 192, 214, 0.35)';
-        ctx.lineWidth = corridor.width + 6;
-        this._tracePolyline(ctx, corridor.points);
-        ctx.stroke();
+      // Draw obstruction impact flares where sentries or obstacles block vision
+      for (let i = 0; i < impacts.length; i += 1) {
+        const hit = impacts[i];
+        if (hit.kind === 'sentry' || hit.kind === 'obstacle') {
+          ctx.fillStyle = 'rgba(255, 115, 102, 0.35)';
+          ctx.beginPath();
+          ctx.arc(hit.x, hit.y, 12, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = '#bfe8f2';
-        ctx.lineWidth = corridor.width - 8;
-        this._tracePolyline(ctx, corridor.points);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#3b8ea5';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 10]);
-        this._tracePolyline(ctx, corridor.points);
-        ctx.stroke();
+          ctx.strokeStyle = '#ff7466';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(hit.x, hit.y, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
 
       ctx.restore();
@@ -589,8 +729,16 @@
         ctx.ellipse(0, 11, 14, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
+        if (s.blockingVision) {
+          ctx.strokeStyle = 'rgba(255, 115, 102, 0.85)';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, s.radius + 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         ctx.fillStyle = '#3c3128';
-        ctx.strokeStyle = '#f5f0e1';
+        ctx.strokeStyle = s.blockingVision ? '#ff8b7d' : '#f5f0e1';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, s.radius - 3, 0, Math.PI * 2);
@@ -642,28 +790,6 @@
       for (let i = 0; i < board.periscopes.length; i += 1) {
         const scope = board.periscopes[i];
         const pulse = 0.6 + Math.sin(board.ambientTime * 3 + i) * 0.25;
-
-        // Reveal scan beam toward linked hidden corridor when aligned
-        if (scope.revealProgress > 0.03 && scope.targetPoint) {
-          ctx.save();
-          ctx.globalAlpha = scope.revealProgress * 0.44;
-          const beamGrad = ctx.createLinearGradient(
-            scope.x,
-            scope.y,
-            scope.targetPoint.x,
-            scope.targetPoint.y
-          );
-          beamGrad.addColorStop(0, 'rgba(107, 192, 214, 0.85)');
-          beamGrad.addColorStop(1, 'rgba(191, 232, 242, 0.12)');
-          ctx.strokeStyle = beamGrad;
-          ctx.lineWidth = 14;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(scope.x, scope.y);
-          ctx.lineTo(scope.targetPoint.x, scope.targetPoint.y);
-          ctx.stroke();
-          ctx.restore();
-        }
 
         ctx.save();
         ctx.translate(scope.x, scope.y);

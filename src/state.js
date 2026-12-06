@@ -12,11 +12,13 @@
 
       this._state = GAME_STATES.MENU;
       this._currentLevel = 1;
+      this._runId = 0;
       this._score = 0;
       this._moves = 0;
       this._waterLevel = 0;
       this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
       this._soundEnabled = true;
+      this._detection = this._createEmptyDetection();
 
       this._listeners = new Set();
       this._validStates = new Set(Object.values(GAME_STATES));
@@ -55,6 +57,10 @@
       return this._soundEnabled;
     }
 
+    get detection() {
+      return this._detection;
+    }
+
     /**
      * Returns the full state snapshot consumed by UI and renderers.
      */
@@ -62,6 +68,7 @@
       return {
         state: this._state,
         previousState,
+        runId: this._runId,
         level: this._currentLevel,
         levelConfig: this.levelConfig,
         score: this._score,
@@ -69,6 +76,7 @@
         waterLevel: this._waterLevel,
         gravityDirection: this._gravityDirection,
         soundEnabled: this._soundEnabled,
+        detection: this._detection,
       };
     }
 
@@ -164,6 +172,45 @@
       return true;
     }
 
+    /**
+     * Updates corridor detection state from the board's VisionSystem.
+     * Emits only when detection values change.
+     * @param {object} nextDetection
+     */
+    setDetectionState(nextDetection) {
+      if (!nextDetection) {
+        return;
+      }
+
+      const prev = this._detection;
+      const prevIds = prev.detectedCorridorIds.join(',');
+      const nextIds = (nextDetection.detectedCorridorIds || []).join(',');
+
+      const changed =
+        prev.safeCorridorsDetected !== nextDetection.safeCorridorsDetected ||
+        prev.hiddenCorridorsRevealed !== nextDetection.hiddenCorridorsRevealed ||
+        prev.blockedPathsDetected !== nextDetection.blockedPathsDetected ||
+        prev.blockedBySentry !== nextDetection.blockedBySentry ||
+        prevIds !== nextIds;
+
+      if (!changed) {
+        return;
+      }
+
+      this._detection = {
+        safeCorridorsDetected: nextDetection.safeCorridorsDetected || 0,
+        totalSafeCorridors: nextDetection.totalSafeCorridors || 0,
+        hiddenCorridorsRevealed: nextDetection.hiddenCorridorsRevealed || 0,
+        totalHiddenCorridors: nextDetection.totalHiddenCorridors || 0,
+        blockedPathsDetected: nextDetection.blockedPathsDetected || 0,
+        totalBlockedPaths: nextDetection.totalBlockedPaths || 0,
+        blockedBySentry: nextDetection.blockedBySentry || 0,
+        detectedCorridorIds: (nextDetection.detectedCorridorIds || []).slice(),
+      };
+
+      this._emit(this._state);
+    }
+
     toggleSound() {
       this._soundEnabled = !this._soundEnabled;
       this._emit(this._state);
@@ -175,6 +222,7 @@
         1,
         Math.min(HillsidePaddy.TOTAL_LEVELS, Math.floor(levelNumber))
       );
+      this._runId += 1;
       this._resetLevelMetrics();
       this._state = HillsidePaddy.GAME_STATES.PLAYING;
       this._emit(previousState);
@@ -223,10 +271,24 @@
       this._emit(previousState);
     }
 
+    _createEmptyDetection() {
+      return {
+        safeCorridorsDetected: 0,
+        totalSafeCorridors: 0,
+        hiddenCorridorsRevealed: 0,
+        totalHiddenCorridors: 0,
+        blockedPathsDetected: 0,
+        totalBlockedPaths: 0,
+        blockedBySentry: 0,
+        detectedCorridorIds: [],
+      };
+    }
+
     _resetLevelMetrics() {
       this._moves = 0;
       this._waterLevel = 0;
       this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
+      this._detection = this._createEmptyDetection();
     }
 
     _emit(previousState) {

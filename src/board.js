@@ -7,8 +7,8 @@
 
   /**
    * Builds and updates the 2D hillside paddy game board entities in 1280x720 logical space.
-   * Supports prism stalk selection, 90-degree clockwise rotation, periscope direction sync,
-   * and visual feedback animations without full gameplay/gravity shifting rules.
+   * Integrates with VisionSystem so prism rotations redirect periscope sightlines,
+   * reveal hidden corridors smoothly, highlight safe/blocked paths, and respect obstructions.
    */
   class GameBoard {
     constructor() {
@@ -17,9 +17,14 @@
       this.waterChannels = [];
       this.sluiceGates = [];
       this.corridors = [];
+      this.obstacles = [];
       this.prismStalks = [];
       this.periscopes = [];
       this.sentries = [];
+
+      this.visionRays = [];
+      this.visionImpacts = [];
+      this.visionSummary = null;
 
       this.selectedPrismId = null;
       this.rotationEffects = [];
@@ -29,7 +34,7 @@
     }
 
     /**
-     * Populates the board layout for the given level configuration.
+     * Populates the board layout for the given level configuration and computes initial vision.
      * @param {object} levelConfig
      */
     loadLevel(levelConfig) {
@@ -41,6 +46,7 @@
       this.waterChannels = layout.waterChannels;
       this.sluiceGates = layout.sluiceGates;
       this.corridors = layout.corridors;
+      this.obstacles = layout.obstacles;
       this.prismStalks = layout.prismStalks;
       this.periscopes = layout.periscopes;
       this.sentries = layout.sentries;
@@ -49,7 +55,15 @@
       this.selectedPrismId =
         this.prismStalks.length > 0 ? this.prismStalks[0].id : null;
       this._syncSelectionFlags();
-      this._syncAllPeriscopeReveals(true);
+      this.recomputeVision(true);
+    }
+
+    /**
+     * Returns the latest vision detection summary for GameStateManager.
+     * @returns {object | null}
+     */
+    getDetectionSummary() {
+      return this.visionSummary;
     }
 
     /**
@@ -112,8 +126,63 @@
     }
 
     /**
-     * Advances smooth board animations (water runoff, sentries, prism easing,
-     * periscope aim/reveal, and rotation feedback ripples).
+     * Recomputes periscope vision rays and corridor detection immediately.
+     * @param {boolean} snapVisuals
+     */
+    recomputeVision(snapVisuals = false) {
+      if (!HillsidePaddy.VisionSystem) {
+        return;
+      }
+
+      const prevDetected = new Set();
+      for (let i = 0; i < this.corridors.length; i += 1) {
+        if (this.corridors[i].detected) {
+          prevDetected.add(this.corridors[i].id);
+        }
+      }
+
+      const result = HillsidePaddy.VisionSystem.compute(this);
+      this.visionRays = result.segments;
+      this.visionImpacts = result.impacts;
+      this.visionSummary = result.summary;
+
+      for (let i = 0; i < this.periscopes.length; i += 1) {
+        const scope = this.periscopes[i];
+        scope.active = result.summary.hiddenCorridorsRevealed > 0;
+      }
+
+      for (let i = 0; i < this.corridors.length; i += 1) {
+        const c = this.corridors[i];
+        if (snapVisuals) {
+          c.revealAlpha = c.detected ? 1 : 0;
+        } else if (c.detected && !prevDetected.has(c.id)) {
+          const mid = this._getPolylineMidpoint(c.points);
+          const fxColor =
+            c.type === 'blocked'
+              ? '#ff7a6b'
+              : c.type === 'hidden'
+              ? '#9ceeff'
+              : '#8ce696';
+          const fxLabel =
+            c.type === 'blocked'
+              ? 'BLOCKED'
+              : c.type === 'hidden'
+              ? 'PATH REVEALED'
+              : 'SAFE PATH';
+          this.rotationEffects.push({
+            x: mid.x,
+            y: mid.y,
+            progress: 0,
+            duration: 0.72,
+            label: fxLabel,
+            color: fxColor,
+          });
+        }
+      }
+    }
+
+    /**
+     * Advances smooth board animations and updates dynamic sentry vision occlusion.
      * @param {number} dtSeconds
      * @param {string} gameState
      */
@@ -136,34 +205,30 @@
         }
       }
 
-      // Smoothly ease periscope aim angles and hidden corridor reveals
+      // Smoothly ease periscope aim angles
       for (let i = 0; i < this.periscopes.length; i += 1) {
         const scope = this.periscopes[i];
-
         const aimDiff = scope.targetAimAngle - scope.aimAngle;
         if (Math.abs(aimDiff) > 0.001) {
           scope.aimAngle += aimDiff * Math.min(1, dtSeconds * 11);
         } else {
           scope.aimAngle = scope.targetAimAngle;
         }
+      }
 
-        const target = scope.active ? 1 : 0;
-        const delta = target - scope.revealProgress;
+      // Smoothly animate corridor reveal / detection highlight transitions
+      for (let i = 0; i < this.corridors.length; i += 1) {
+        const corridor = this.corridors[i];
+        const target = corridor.detected ? 1 : 0;
+        const delta = target - corridor.revealAlpha;
         if (Math.abs(delta) > 0.002) {
-          scope.revealProgress += delta * Math.min(1, dtSeconds * 7);
+          corridor.revealAlpha += delta * Math.min(1, dtSeconds * 7.5);
         } else {
-          scope.revealProgress = target;
-        }
-
-        const linked = this.corridors.find(
-          (corridor) => corridor.id === scope.targetCorridorId
-        );
-        if (linked) {
-          linked.revealAlpha = scope.revealProgress;
+          corridor.revealAlpha = target;
         }
       }
 
-      // Advance and prune rotation visual feedback ripples
+      // Advance and prune visual feedback ripples
       for (let i = this.rotationEffects.length - 1; i >= 0; i -= 1) {
         const fx = this.rotationEffects[i];
         fx.progress += dtSeconds / fx.duration;
@@ -193,6 +258,9 @@
         sentry.y = pos.y;
         sentry.facing = sentry.direction >= 0 ? pos.angle : pos.angle + Math.PI;
       }
+
+      // Recompute vision continuously so patrolling sentries dynamically block/unblock rays
+      this.recomputeVision(false);
     }
 
     /**
@@ -258,6 +326,8 @@
       });
 
       const scope = this._updatePeriscopeFromPrism(prism);
+      this.recomputeVision(false);
+
       return {
         rotated: true,
         prismId: prism.id,
@@ -279,14 +349,12 @@
         scope.targetAimAngle += deltaSteps * (Math.PI / 2);
       }
 
-      scope.active = scope.orientationIndex === scope.revealDirectionIndex;
-
       this.rotationEffects.push({
         x: scope.x,
         y: scope.y,
         progress: 0,
-        duration: 0.5,
-        label: scope.active ? 'REVEAL' : CARDINAL_LABELS[scope.orientationIndex],
+        duration: 0.48,
+        label: CARDINAL_LABELS[scope.orientationIndex],
         color: '#8ce8ff',
       });
 
@@ -300,24 +368,18 @@
       }
     }
 
-    _syncAllPeriscopeReveals(snapAngles) {
-      for (let i = 0; i < this.periscopes.length; i += 1) {
-        const scope = this.periscopes[i];
-        scope.active = scope.orientationIndex === scope.revealDirectionIndex;
-        if (snapAngles) {
-          scope.revealProgress = scope.active ? 1 : 0;
-        }
-        const linked = this.corridors.find(
-          (corridor) => corridor.id === scope.targetCorridorId
-        );
-        if (linked && snapAngles) {
-          linked.revealAlpha = scope.revealProgress;
-        }
-      }
-    }
-
     _dist(x1, y1, x2, y2) {
       return Math.hypot(x2 - x1, y2 - y1);
+    }
+
+    _getPolylineMidpoint(points) {
+      if (points.length === 2) {
+        return {
+          x: (points[0].x + points[1].x) * 0.5,
+          y: (points[0].y + points[1].y) * 0.5,
+        };
+      }
+      return points[Math.floor(points.length / 2)];
     }
 
     _samplePath(points, t) {
@@ -365,29 +427,28 @@
     }
 
     /**
-     * Generates a structured hillside terrace board within 1280x720 bounds.
-     * Supports all 9 levels with distinct terrace arrangements and entity placements.
+     * Generates an orthogonal sightline-aligned hillside terrace board within 1280x720.
+     * Sightline axes: Y = 180, 376, 580 and X = 215, 375, 880, 1060.
      */
     _createLayoutForLevel(levelConfig) {
       const id = levelConfig ? levelConfig.id : 1;
-      const variant = (id - 1) % 3;
 
       const terraces = [
         {
           id: 'terrace-source',
           label: 'Upper Spring',
-          x: variant === 1 ? 150 : 110,
-          y: 120,
-          width: 310,
+          x: 110,
+          y: 124,
+          width: 330,
           height: 112,
           tier: 0,
         },
         {
           id: 'terrace-ridge-east',
           label: 'East Crest',
-          x: variant === 2 ? 770 : 810,
-          y: 136,
-          width: 340,
+          x: 760,
+          y: 124,
+          width: 390,
           height: 112,
           tier: 0,
         },
@@ -397,16 +458,16 @@
           x: 120,
           y: 316,
           width: 360,
-          height: 124,
+          height: 120,
           tier: 1,
         },
         {
           id: 'terrace-mid-east',
           label: 'Sluice Terrace',
           x: 690,
-          y: 304,
+          y: 316,
           width: 450,
-          height: 128,
+          height: 120,
           tier: 1,
         },
         {
@@ -415,16 +476,16 @@
           x: 150,
           y: 520,
           width: 420,
-          height: 126,
+          height: 124,
           tier: 2,
         },
         {
           id: 'terrace-lower-east',
           label: 'Outflow Pool',
           x: 720,
-          y: 516,
+          y: 520,
           width: 410,
-          height: 126,
+          height: 124,
           tier: 2,
         },
       ];
@@ -448,8 +509,8 @@
           flowSpeed: 1.0,
           points: [
             { x: 165, y: 84 },
-            { x: 165, y: 172 },
-            { x: 375, y: 172 },
+            { x: 165, y: 180 },
+            { x: 375, y: 180 },
             { x: 375, y: 316 },
           ],
         },
@@ -458,10 +519,10 @@
           width: 22,
           flowSpeed: 0.9,
           points: [
-            { x: 420, y: 176 },
-            { x: 810, y: 186 },
-            { x: 960, y: 186 },
-            { x: 960, y: 304 },
+            { x: 440, y: 180 },
+            { x: 760, y: 180 },
+            { x: 960, y: 180 },
+            { x: 960, y: 316 },
           ],
         },
         {
@@ -469,9 +530,9 @@
           width: 24,
           flowSpeed: 1.15,
           points: [
-            { x: 295, y: 440 },
-            { x: 295, y: 570 },
-            { x: 570, y: 570 },
+            { x: 295, y: 436 },
+            { x: 295, y: 580 },
+            { x: 570, y: 580 },
           ],
         },
         {
@@ -479,18 +540,18 @@
           width: 22,
           flowSpeed: 1.05,
           points: [
-            { x: 930, y: 432 },
-            { x: 930, y: 575 },
-            { x: 1110, y: 575 },
+            { x: 960, y: 436 },
+            { x: 960, y: 580 },
+            { x: 1110, y: 580 },
           ],
         },
       ];
 
       const sluiceGates = [
-        { id: 'sluice-1', x: 375, y: 248, orientation: 'horizontal' },
-        { id: 'sluice-2', x: 615, y: 181, orientation: 'vertical' },
-        { id: 'sluice-3', x: 295, y: 482, orientation: 'horizontal' },
-        { id: 'sluice-4', x: 930, y: 474, orientation: 'horizontal' },
+        { id: 'sluice-1', x: 375, y: 276, orientation: 'horizontal' },
+        { id: 'sluice-2', x: 600, y: 180, orientation: 'vertical' },
+        { id: 'sluice-3', x: 295, y: 478, orientation: 'horizontal' },
+        { id: 'sluice-4', x: 960, y: 478, orientation: 'horizontal' },
       ];
 
       const corridors = [
@@ -498,76 +559,123 @@
           id: 'corridor-safe-mid',
           type: 'safe',
           width: 28,
-          revealAlpha: 1,
+          detected: false,
+          revealAlpha: 0,
           points: [
-            { x: 480, y: 374 },
-            { x: 690, y: 374 },
+            { x: 480, y: 376 },
+            { x: 690, y: 376 },
+          ],
+        },
+        {
+          id: 'corridor-safe-east',
+          type: 'safe',
+          width: 28,
+          detected: false,
+          revealAlpha: 0,
+          points: [
+            { x: 880, y: 436 },
+            { x: 880, y: 520 },
           ],
         },
         {
           id: 'corridor-safe-low',
           type: 'safe',
           width: 28,
-          revealAlpha: 1,
+          detected: false,
+          revealAlpha: 0,
           points: [
-            { x: 570, y: 582 },
-            { x: 720, y: 582 },
+            { x: 570, y: 580 },
+            { x: 720, y: 580 },
           ],
         },
         {
           id: 'corridor-blocked-west',
           type: 'blocked',
           width: 26,
-          revealAlpha: 1,
+          detected: false,
+          revealAlpha: 0,
           points: [
-            { x: 210, y: 232 },
-            { x: 210, y: 316 },
+            { x: 215, y: 236 },
+            { x: 215, y: 316 },
           ],
         },
         {
           id: 'corridor-blocked-east',
           type: 'blocked',
           width: 26,
-          revealAlpha: 1,
+          detected: false,
+          revealAlpha: 0,
           points: [
-            { x: 1055, y: 432 },
-            { x: 1055, y: 516 },
+            { x: 1060, y: 436 },
+            { x: 1060, y: 520 },
           ],
         },
         {
           id: 'corridor-hidden-upper',
           type: 'hidden',
           width: 26,
+          detected: false,
           revealAlpha: 0,
           points: [
-            { x: 760, y: 248 },
-            { x: 760, y: 304 },
+            { x: 880, y: 236 },
+            { x: 880, y: 316 },
           ],
         },
         {
-          id: 'corridor-hidden-bridge',
+          id: 'corridor-hidden-west',
           type: 'hidden',
           width: 26,
+          detected: false,
           revealAlpha: 0,
           points: [
-            { x: 480, y: 420 },
-            { x: 590, y: 468 },
-            { x: 720, y: 536 },
+            { x: 375, y: 436 },
+            { x: 375, y: 520 },
           ],
         },
       ];
+
+      // Static obstacles that block vision beams (boulder barricades on blocked paths + optional rock)
+      const obstacles = [
+        {
+          id: 'obstacle-west',
+          x: 215,
+          y: 276,
+          radius: 18,
+          corridorId: 'corridor-blocked-west',
+          blockingVision: false,
+        },
+        {
+          id: 'obstacle-east',
+          x: 1060,
+          y: 478,
+          radius: 18,
+          corridorId: 'corridor-blocked-east',
+          blockingVision: false,
+        },
+      ];
+
+      if (id >= 2) {
+        obstacles.push({
+          id: 'obstacle-outflow-rock',
+          x: 1045,
+          y: 580,
+          radius: 16,
+          corridorId: null,
+          blockingVision: false,
+        });
+      }
 
       // Orientation indices: 0 = East, 1 = South, 2 = West, 3 = North (clockwise)
       const prismStalks = [
         {
           id: 'prism-1',
           index: 1,
-          x: 270,
-          y: 174,
-          orientationIndex: 0,
-          angle: 0,
-          targetAngle: 0,
-          linkedPeriscopeId: 'periscope-1',
+          x: 375,
+          y: 180,
+          orientationIndex: 1,
+          angle: Math.PI * 0.5,
+          targetAngle: Math.PI * 0.5,
+          linkedPeriscopeId: 'periscope-2',
           radius: 24,
           hovered: false,
           selected: false,
@@ -576,11 +684,11 @@
           id: 'prism-2',
           index: 2,
           x: 880,
-          y: 192,
-          orientationIndex: 1,
-          angle: Math.PI * 0.5,
-          targetAngle: Math.PI * 0.5,
-          linkedPeriscopeId: 'periscope-1',
+          y: 180,
+          orientationIndex: 3,
+          angle: Math.PI * 1.5,
+          targetAngle: Math.PI * 1.5,
+          linkedPeriscopeId: null,
           radius: 24,
           hovered: false,
           selected: false,
@@ -588,12 +696,12 @@
         {
           id: 'prism-3',
           index: 3,
-          x: 370,
-          y: 378,
+          x: 375,
+          y: 376,
           orientationIndex: 2,
           angle: Math.PI,
           targetAngle: Math.PI,
-          linkedPeriscopeId: 'periscope-2',
+          linkedPeriscopeId: 'periscope-1',
           radius: 24,
           hovered: false,
           selected: false,
@@ -601,12 +709,12 @@
         {
           id: 'prism-4',
           index: 4,
-          x: 840,
-          y: 578,
+          x: 880,
+          y: 580,
           orientationIndex: 3,
           angle: Math.PI * 1.5,
           targetAngle: Math.PI * 1.5,
-          linkedPeriscopeId: 'periscope-2',
+          linkedPeriscopeId: null,
           radius: 24,
           hovered: false,
           selected: false,
@@ -618,49 +726,38 @@
           id: 'prism-5',
           index: 5,
           x: 610,
-          y: 254,
+          y: 255,
           orientationIndex: 1,
           angle: Math.PI * 0.5,
           targetAngle: Math.PI * 0.5,
-          linkedPeriscopeId: 'periscope-1',
+          linkedPeriscopeId: null,
           radius: 22,
           hovered: false,
           selected: false,
         });
       }
 
-      // Periscopes: direction updates clockwise from linked prism orientation.
-      // Revealing hidden corridor occurs when aligned with revealDirectionIndex.
+      // Periscope-1 starts West (2) into prism-2; Periscope-2 starts South (1).
       const periscopes = [
         {
           id: 'periscope-1',
-          x: 1055,
-          y: 190,
-          orientationIndex: 0,
-          aimAngle: 0,
-          targetAimAngle: 0,
-          revealDirectionIndex: 2, // West toward corridor-hidden-upper
+          x: 1060,
+          y: 180,
+          orientationIndex: 2,
+          aimAngle: Math.PI,
+          targetAimAngle: Math.PI,
           active: false,
-          revealProgress: 0,
-          targetCorridorId: 'corridor-hidden-upper',
-          targetPoint: { x: 760, y: 276 },
           radius: 24,
-          hovered: false,
         },
         {
           id: 'periscope-2',
           x: 215,
-          y: 584,
-          orientationIndex: 2,
-          aimAngle: Math.PI,
-          targetAimAngle: Math.PI,
-          revealDirectionIndex: 0, // East toward corridor-hidden-bridge
+          y: 580,
+          orientationIndex: 1,
+          aimAngle: Math.PI * 0.5,
+          targetAimAngle: Math.PI * 0.5,
           active: false,
-          revealProgress: 0,
-          targetCorridorId: 'corridor-hidden-bridge',
-          targetPoint: { x: 590, y: 468 },
           radius: 24,
-          hovered: false,
         },
       ];
 
@@ -669,30 +766,32 @@
         {
           id: 'sentry-1',
           path: [
-            { x: 740, y: 368 },
-            { x: 1085, y: 368 },
+            { x: 735, y: 376 },
+            { x: 1090, y: 376 },
           ],
-          progress: 0.2,
+          progress: 0.25,
           direction: 1,
           speed: sentrySpeedScale,
-          x: 740,
-          y: 368,
+          x: 820,
+          y: 376,
           facing: 0,
           radius: 17,
+          blockingVision: false,
         },
         {
           id: 'sentry-2',
           path: [
-            { x: 170, y: 378 },
-            { x: 315, y: 378 },
+            { x: 170, y: 376 },
+            { x: 310, y: 376 },
           ],
           progress: 0.75,
           direction: -1,
           speed: sentrySpeedScale * 1.15,
-          x: 280,
-          y: 378,
+          x: 275,
+          y: 376,
           facing: Math.PI,
           radius: 17,
+          blockingVision: false,
         },
       ];
 
@@ -700,16 +799,17 @@
         sentries.push({
           id: 'sentry-3',
           path: [
-            { x: 350, y: 582 },
-            { x: 530, y: 582 },
+            { x: 475, y: 536 },
+            { x: 475, y: 626 },
           ],
-          progress: 0.45,
+          progress: 0.35,
           direction: 1,
           speed: sentrySpeedScale * 0.95,
-          x: 430,
-          y: 582,
-          facing: 0,
+          x: 475,
+          y: 568,
+          facing: Math.PI * 0.5,
           radius: 17,
+          blockingVision: false,
         });
       }
 
@@ -726,6 +826,7 @@
         waterChannels,
         sluiceGates,
         corridors,
+        obstacles,
         prismStalks,
         periscopes,
         sentries,

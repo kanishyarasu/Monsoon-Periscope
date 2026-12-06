@@ -25,6 +25,7 @@
       this._rafId = null;
       this._lastTimestamp = 0;
       this._unsubscribeState = null;
+      this._loadedRunId = -1;
 
       this._tick = (timestamp) => this._loop(timestamp);
       this._onPointerMove = (event) => this._handlePointerMove(event);
@@ -40,6 +41,8 @@
       this.renderer.init();
       this.ui.init();
       this.board.loadLevel(this.stateManager.levelConfig);
+      this._loadedRunId = this.stateManager.getSnapshot().runId;
+      this.stateManager.setDetectionState(this.board.getDetectionSummary());
 
       this._unsubscribeState = this.stateManager.subscribe((snapshot) =>
         this._handleStateChange(snapshot)
@@ -88,12 +91,12 @@
       }
 
       if (
-        snapshot.state === GAME_STATES.PLAYING &&
-        snapshot.previousState !== GAME_STATES.PAUSED
+        snapshot.runId !== this._loadedRunId ||
+        snapshot.level !== this.board.levelId
       ) {
+        this._loadedRunId = snapshot.runId;
         this.board.loadLevel(snapshot.levelConfig);
-      } else if (snapshot.level !== this.board.levelId) {
-        this.board.loadLevel(snapshot.levelConfig);
+        this.stateManager.setDetectionState(this.board.getDetectionSummary());
       }
     }
 
@@ -121,6 +124,7 @@
       const result = this.board.handlePointerDown(point.x, point.y);
       if (result && result.rotated) {
         this.stateManager.recordAction();
+        this.stateManager.setDetectionState(this.board.getDetectionSummary());
       }
     }
 
@@ -187,6 +191,7 @@
         const result = this.board.rotateSelectedPrism();
         if (result && result.rotated) {
           this.stateManager.recordAction();
+          this.stateManager.setDetectionState(this.board.getDetectionSummary());
         }
       }
     }
@@ -212,6 +217,7 @@
       const state = this.stateManager.state;
       this.renderer.update(dtSeconds, state, this.stateManager.levelConfig);
       this.board.update(dtSeconds, state);
+      this.stateManager.setDetectionState(this.board.getDetectionSummary());
     }
 
     /**
