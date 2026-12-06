@@ -15,7 +15,8 @@
     constructor(canvas, container) {
       this.canvas = canvas;
       this.container = container;
-      this.ctx = canvas.getContext('2d');
+      this.ctx =
+        canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
 
       this.viewportWidth = 0;
       this.viewportHeight = 0;
@@ -23,6 +24,8 @@
 
       this._elapsed = 0;
       this._rainDrops = this._createRainDrops(64);
+      this._backdropCanvas = null;
+      this._backdropDirty = true;
       this._resizeObserver = null;
       this._onResizeCallback = null;
       this._onWindowResize = () => this.resize();
@@ -47,6 +50,7 @@
         this._resizeObserver.disconnect();
         this._resizeObserver = null;
       }
+      this._backdropCanvas = null;
       global.removeEventListener('resize', this._onWindowResize);
       global.removeEventListener('orientationchange', this._onWindowResize);
     }
@@ -74,6 +78,7 @@
 
       this.canvas.width = Math.floor(width * dpr);
       this.canvas.height = Math.floor(height * dpr);
+      this._backdropDirty = true;
 
       if (this._onResizeCallback) {
         this._onResizeCallback();
@@ -157,9 +162,9 @@
       ctx.save();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-      // Full-bleed atmospheric backdrop
-      this._drawMonsoonSky(ctx, w, h);
-      this._drawDistantHills(ctx, w, h);
+      // Cached full-bleed atmospheric sky & distant hill silhouettes + animated valley mist
+      this._drawCachedBackdrop(ctx, w, h);
+      this._drawValleyMist(ctx, w, h);
 
       // Logical 1280x720 board fitted cleanly inside the canvas
       if (board) {
@@ -261,7 +266,44 @@
       ctx.lineTo(0, h);
       ctx.closePath();
       ctx.fill();
+    }
 
+    _drawCachedBackdrop(ctx, w, h) {
+      const targetW = Math.max(1, Math.floor(w * this.dpr));
+      const targetH = Math.max(1, Math.floor(h * this.dpr));
+
+      if (!this._backdropCanvas && typeof document !== 'undefined') {
+        this._backdropCanvas = document.createElement('canvas');
+      }
+
+      if (!this._backdropCanvas) {
+        this._drawMonsoonSky(ctx, w, h);
+        this._drawDistantHills(ctx, w, h);
+        return;
+      }
+
+      if (
+        this._backdropDirty ||
+        this._backdropCanvas.width !== targetW ||
+        this._backdropCanvas.height !== targetH
+      ) {
+        this._backdropCanvas.width = targetW;
+        this._backdropCanvas.height = targetH;
+        const offCtx = this._backdropCanvas.getContext('2d');
+        if (offCtx) {
+          offCtx.save();
+          offCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          this._drawMonsoonSky(offCtx, w, h);
+          this._drawDistantHills(offCtx, w, h);
+          offCtx.restore();
+          this._backdropDirty = false;
+        }
+      }
+
+      ctx.drawImage(this._backdropCanvas, 0, 0, w, h);
+    }
+
+    _drawValleyMist(ctx, w, h) {
       // Subtle drifting monsoon valley mist bands
       const mistDrift = ((this._elapsed * 14) % (w + 360)) - 180;
       ctx.save();
