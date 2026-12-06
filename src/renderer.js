@@ -4,7 +4,8 @@
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
 
   /**
-   * Handles responsive DPR-aware canvas sizing and atmospheric paddy-field rendering.
+   * Handles responsive DPR-aware canvas sizing, uniform logical board projection,
+   * and clean 2D rendering of the hillside paddy terrace board.
    */
   class CanvasRenderer {
     /**
@@ -69,7 +70,39 @@
     }
 
     /**
-     * Advances ambient monsoon animations when not paused.
+     * Computes uniform scale and centering offsets to fit 1280x720 logical space inside canvas.
+     * @returns {{scale: number, offsetX: number, offsetY: number}}
+     */
+    getBoardTransform() {
+      const { WIDTH, HEIGHT } = HillsidePaddy.LOGICAL_VIEW;
+      const scale = Math.min(
+        this.viewportWidth / WIDTH,
+        this.viewportHeight / HEIGHT
+      );
+      const offsetX = (this.viewportWidth - WIDTH * scale) * 0.5;
+      const offsetY = (this.viewportHeight - HEIGHT * scale) * 0.5;
+      return { scale, offsetX, offsetY };
+    }
+
+    /**
+     * Maps pointer client coordinates to the 1280x720 logical board space.
+     * @param {number} clientX
+     * @param {number} clientY
+     * @returns {{x: number, y: number}}
+     */
+    screenToLogical(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const { scale, offsetX, offsetY } = this.getBoardTransform();
+      return {
+        x: (localX - offsetX) / scale,
+        y: (localY - offsetY) / scale,
+      };
+    }
+
+    /**
+     * Advances ambient monsoon rain animations when not paused.
      * @param {number} dtSeconds
      * @param {string} gameState
      * @param {object} levelConfig
@@ -96,11 +129,12 @@
     }
 
     /**
-     * Renders the responsive hillside paddy & monsoon backdrop.
+     * Renders the monsoon backdrop and the full single-screen game board.
      * @param {string} gameState
      * @param {object} levelConfig
+     * @param {HillsidePaddy.GameBoard} board
      */
-    render(gameState, levelConfig) {
+    render(gameState, levelConfig, board) {
       if (!this.ctx || this.viewportWidth <= 0 || this.viewportHeight <= 0) {
         return;
       }
@@ -112,14 +146,30 @@
       ctx.save();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+      // Full-bleed atmospheric backdrop
       this._drawMonsoonSky(ctx, w, h);
       this._drawDistantHills(ctx, w, h);
-      this._drawTerracedPaddies(ctx, w, h, levelConfig);
-      this._drawRain(ctx, w, h, levelConfig);
 
-      if (gameState === HillsidePaddy.GAME_STATES.PLAYING) {
-        this._drawStagePlaceholder(ctx, w, h, levelConfig);
+      // Logical 1280x720 board fitted cleanly inside the canvas
+      if (board) {
+        const { scale, offsetX, offsetY } = this.getBoardTransform();
+        ctx.save();
+        ctx.translate(offsetX, offsetY);
+        ctx.scale(scale, scale);
+
+        this._drawWaterChannels(ctx, board);
+        this._drawCorridors(ctx, board);
+        this._drawBoardTerraces(ctx, board);
+        this._drawSluiceGates(ctx, board);
+        this._drawSentries(ctx, board);
+        this._drawPeriscopes(ctx, board);
+        this._drawPrismStalks(ctx, board);
+
+        ctx.restore();
       }
+
+      // Foreground monsoon rain over the entire stage
+      this._drawRain(ctx, w, h, levelConfig);
 
       ctx.restore();
     }
@@ -130,10 +180,10 @@
         drops.push({
           x: Math.random() * 1.1,
           y: Math.random(),
-          length: 12 + Math.random() * 18,
+          length: 12 + Math.random() * 16,
           vx: 0.08 + Math.random() * 0.05,
           vy: 0.55 + Math.random() * 0.35,
-          alpha: 0.12 + Math.random() * 0.2,
+          alpha: 0.11 + Math.random() * 0.16,
         });
       }
       return drops;
@@ -141,130 +191,560 @@
 
     _drawMonsoonSky(ctx, w, h) {
       const { PALETTE } = HillsidePaddy;
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
       skyGrad.addColorStop(0, PALETTE.skyTop);
-      skyGrad.addColorStop(0.55, PALETTE.skyMid);
-      skyGrad.addColorStop(1, PALETTE.skyHorizon);
+      skyGrad.addColorStop(0.5, PALETTE.skyMid);
+      skyGrad.addColorStop(1, '#1a2f24');
 
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Soft monsoon cloud glow
       const mistGrad = ctx.createRadialGradient(
-        w * 0.68,
-        h * 0.22,
+        w * 0.65,
+        h * 0.18,
         w * 0.03,
-        w * 0.68,
-        h * 0.22,
-        w * 0.45
+        w * 0.65,
+        h * 0.18,
+        w * 0.48
       );
       mistGrad.addColorStop(0, PALETTE.mistGlow);
       mistGrad.addColorStop(1, 'rgba(195, 224, 219, 0)');
       ctx.fillStyle = mistGrad;
-      ctx.fillRect(0, 0, w, h * 0.65);
+      ctx.fillRect(0, 0, w, h * 0.7);
     }
 
     _drawDistantHills(ctx, w, h) {
       const { PALETTE } = HillsidePaddy;
 
-      // Far ridge
       ctx.fillStyle = PALETTE.ridgeFar;
       ctx.beginPath();
-      ctx.moveTo(0, h * 0.44);
-      ctx.bezierCurveTo(w * 0.22, h * 0.27, w * 0.45, h * 0.42, w * 0.68, h * 0.31);
-      ctx.bezierCurveTo(w * 0.84, h * 0.24, w * 0.94, h * 0.34, w, h * 0.38);
+      ctx.moveTo(0, h * 0.38);
+      ctx.bezierCurveTo(w * 0.22, h * 0.21, w * 0.46, h * 0.35, w * 0.7, h * 0.24);
+      ctx.bezierCurveTo(w * 0.85, h * 0.18, w * 0.94, h * 0.28, w, h * 0.32);
       ctx.lineTo(w, h);
       ctx.lineTo(0, h);
       ctx.closePath();
       ctx.fill();
 
-      // Mid ridge
       ctx.fillStyle = PALETTE.ridgeMid;
       ctx.beginPath();
-      ctx.moveTo(0, h * 0.52);
-      ctx.bezierCurveTo(w * 0.28, h * 0.43, w * 0.52, h * 0.36, w * 0.78, h * 0.47);
-      ctx.bezierCurveTo(w * 0.9, h * 0.52, w * 0.96, h * 0.45, w, h * 0.49);
+      ctx.moveTo(0, h * 0.5);
+      ctx.bezierCurveTo(w * 0.26, h * 0.4, w * 0.54, h * 0.34, w * 0.8, h * 0.46);
+      ctx.bezierCurveTo(w * 0.91, h * 0.5, w * 0.96, h * 0.44, w, h * 0.48);
       ctx.lineTo(w, h);
       ctx.lineTo(0, h);
       ctx.closePath();
       ctx.fill();
     }
 
-    _drawTerracedPaddies(ctx, w, h, levelConfig) {
+    _drawBoardTerraces(ctx, board) {
       const { PALETTE } = HillsidePaddy;
-      const tierColors = PALETTE.terraceTiers;
-      const tierCount = tierColors.length;
-      const startY = h * 0.48;
-      const bandHeight = (h - startY) / tierCount;
 
-      for (let i = 0; i < tierCount; i += 1) {
-        const topY = startY + i * bandHeight;
-        const waveAmp = 10 + i * 3;
-        const phase = i * 1.15;
+      for (let i = 0; i < board.terraces.length; i += 1) {
+        const t = board.terraces[i];
+        const tierColor =
+          PALETTE.terraceTiers[Math.min(t.tier + 1, PALETTE.terraceTiers.length - 1)];
 
-        ctx.fillStyle = tierColors[i];
-        ctx.beginPath();
-        ctx.moveTo(0, topY + Math.sin(phase) * waveAmp);
-        ctx.bezierCurveTo(
-          w * 0.3,
-          topY - waveAmp,
-          w * 0.65,
-          topY + waveAmp * 1.2,
-          w,
-          topY - waveAmp * 0.4
-        );
-        ctx.lineTo(w, h);
-        ctx.lineTo(0, h);
-        ctx.closePath();
+        // Drop shadow
+        ctx.fillStyle = 'rgba(10, 14, 10, 0.32)';
+        this._roundRect(ctx, t.x + 4, t.y + 16, t.width, t.height, 18);
         ctx.fill();
 
-        // Subtle water surface reflection band
-        ctx.fillStyle = PALETTE.waterSurface;
-        ctx.beginPath();
-        ctx.moveTo(0, topY + 6 + Math.sin(phase) * waveAmp);
-        ctx.bezierCurveTo(
-          w * 0.3,
-          topY + 6 - waveAmp,
-          w * 0.65,
-          topY + 6 + waveAmp * 1.2,
-          w,
-          topY + 6 - waveAmp * 0.4
-        );
-        ctx.lineTo(w, topY + 20 - waveAmp * 0.4);
-        ctx.bezierCurveTo(
-          w * 0.65,
-          topY + 20 + waveAmp * 1.2,
-          w * 0.3,
-          topY + 20 - waveAmp,
-          0,
-          topY + 20 + Math.sin(phase) * waveAmp
-        );
-        ctx.closePath();
+        // Earthy terraced embankment wall (2.5D thickness)
+        ctx.fillStyle = '#4c3623';
+        this._roundRect(ctx, t.x, t.y + 12, t.width, t.height, 18);
         ctx.fill();
 
-        // Earthen bund lip along terrace ridge
-        ctx.strokeStyle = PALETTE.bundEarth;
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#332316';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Main lush paddy terrace surface
+        ctx.fillStyle = tierColor;
+        this._roundRect(ctx, t.x, t.y, t.width, t.height, 18);
+        ctx.fill();
+
+        // Flooded paddy water basin inner sheen
+        ctx.fillStyle = 'rgba(107, 192, 214, 0.2)';
+        this._roundRect(ctx, t.x + 12, t.y + 12, t.width - 24, t.height - 24, 12);
+        ctx.fill();
+
+        // Animated water ripple ring inside terrace
+        const rippleShift = Math.sin(board.ambientTime * 1.6 + i) * 3;
+        ctx.strokeStyle = 'rgba(191, 232, 242, 0.2)';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(0, topY + Math.sin(phase) * waveAmp);
-        ctx.bezierCurveTo(
-          w * 0.3,
-          topY - waveAmp,
-          w * 0.65,
-          topY + waveAmp * 1.2,
-          w,
-          topY - waveAmp * 0.4
+        ctx.moveTo(t.x + 28, t.y + 26 + rippleShift);
+        ctx.lineTo(t.x + Math.min(115, t.width * 0.42), t.y + 26 + rippleShift);
+        ctx.stroke();
+
+        // Raised earthen bund border
+        ctx.strokeStyle = '#8b6847';
+        ctx.lineWidth = 3;
+        this._roundRect(ctx, t.x, t.y, t.width, t.height, 18);
+        ctx.stroke();
+
+        // Subtle swaying rice reed clusters on corners
+        this._drawReedCluster(ctx, t.x + 22, t.y + 22, board.ambientTime + i);
+        this._drawReedCluster(
+          ctx,
+          t.x + t.width - 24,
+          t.y + t.height - 16,
+          board.ambientTime + i * 1.4
         );
+
+        // Clean, low-key terrace label
+        ctx.fillStyle = 'rgba(245, 240, 225, 0.62)';
+        ctx.font = '600 11px "Segoe UI", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(t.label, t.x + 16, t.y + t.height - 20);
+      }
+    }
+
+    _drawReedCluster(ctx, x, y, phase) {
+      const sway = Math.sin(phase * 2.2) * 3;
+      ctx.strokeStyle = '#8cc275';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+
+      for (let b = -1; b <= 1; b += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x + b * 4, y);
+        ctx.quadraticCurveTo(x + b * 5 + sway * 0.5, y - 9, x + b * 7 + sway, y - 16);
+        ctx.stroke();
+      }
+    }
+
+    _drawWaterChannels(ctx, board) {
+      for (let i = 0; i < board.waterChannels.length; i += 1) {
+        const ch = board.waterChannels[i];
+        if (!ch.points || ch.points.length < 2) {
+          continue;
+        }
+
+        // Stone/earth channel casing
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        ctx.strokeStyle = '#473322';
+        ctx.lineWidth = ch.width + 10;
+        this._tracePolyline(ctx, ch.points);
+        ctx.stroke();
+
+        // Water channel body
+        ctx.strokeStyle = '#2d768b';
+        ctx.lineWidth = ch.width;
+        this._tracePolyline(ctx, ch.points);
+        ctx.stroke();
+
+        // Bright water surface core
+        ctx.strokeStyle = '#4ea6bf';
+        ctx.lineWidth = ch.width * 0.58;
+        this._tracePolyline(ctx, ch.points);
+        ctx.stroke();
+
+        // Animated monsoon runoff streaks
+        ctx.strokeStyle = 'rgba(205, 242, 250, 0.65)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 18]);
+        ctx.lineDashOffset = -board.flowOffset * ch.flowSpeed;
+        this._tracePolyline(ctx, ch.points);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Upper spring source spout marker
+      ctx.save();
+      ctx.fillStyle = '#4e3927';
+      ctx.strokeStyle = '#9b7752';
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, 138, 66, 54, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#bfe8f2';
+      ctx.font = '700 10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SPRING', 165, 78);
+      ctx.restore();
+    }
+
+    _drawSluiceGates(ctx, board) {
+      for (let i = 0; i < board.sluiceGates.length; i += 1) {
+        const gate = board.sluiceGates[i];
+        ctx.save();
+        ctx.translate(gate.x, gate.y);
+        if (gate.orientation === 'vertical') {
+          ctx.rotate(Math.PI * 0.5);
+        }
+
+        // Wooden sluice frame
+        ctx.fillStyle = '#6c4d32';
+        ctx.strokeStyle = '#d6ceb8';
+        ctx.lineWidth = 1.6;
+        this._roundRect(ctx, -20, -9, 40, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Brass sluice bar & posts
+        ctx.fillStyle = '#c9a66b';
+        ctx.fillRect(-14, -2, 28, 4);
+        ctx.beginPath();
+        ctx.arc(-15, 0, 3, 0, Math.PI * 2);
+        ctx.arc(15, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    _drawCorridors(ctx, board) {
+      for (let i = 0; i < board.corridors.length; i += 1) {
+        const corridor = board.corridors[i];
+        if (!corridor.points || corridor.points.length < 2) {
+          continue;
+        }
+
+        if (corridor.type === 'safe') {
+          this._drawSafeCorridor(ctx, corridor);
+        } else if (corridor.type === 'blocked') {
+          this._drawBlockedPath(ctx, corridor);
+        } else if (corridor.type === 'hidden') {
+          this._drawHiddenCorridor(ctx, corridor);
+        }
+      }
+    }
+
+    _drawSafeCorridor(ctx, corridor) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Bamboo rails
+      ctx.strokeStyle = '#6f5033';
+      ctx.lineWidth = corridor.width + 6;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Soft cream / pale bamboo walkway
+      ctx.strokeStyle = '#cbb994';
+      ctx.lineWidth = corridor.width - 2;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Plank seams
+      ctx.strokeStyle = 'rgba(90, 64, 42, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([2, 12]);
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Safe green marker pips at corridor ends
+      const start = corridor.points[0];
+      const end = corridor.points[corridor.points.length - 1];
+      ctx.fillStyle = '#8cc275';
+      ctx.beginPath();
+      ctx.arc(start.x, start.y, 4.5, 0, Math.PI * 2);
+      ctx.arc(end.x, end.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawBlockedPath(ctx, corridor) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Muted earth bed
+      ctx.strokeStyle = '#3f3023';
+      ctx.lineWidth = corridor.width;
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+
+      // Dashed hazard track
+      ctx.strokeStyle = 'rgba(186, 118, 86, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 8]);
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Central boulder & crossed timber barricade
+      const mid = this._getPolylineMidpoint(corridor.points);
+      ctx.translate(mid.x, mid.y);
+
+      ctx.fillStyle = '#5c5248';
+      ctx.strokeStyle = '#2d241c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-6, 2, 10, 0, Math.PI * 2);
+      ctx.arc(7, -2, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crossed timber X barrier
+      ctx.strokeStyle = '#c77c57';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-13, -10);
+      ctx.lineTo(13, 10);
+      ctx.moveTo(13, -10);
+      ctx.lineTo(-13, 10);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    _drawHiddenCorridor(ctx, corridor) {
+      const alpha = corridor.revealAlpha || 0;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Faint misty silhouette when concealed
+      ctx.strokeStyle = `rgba(191, 232, 242, ${0.18 + alpha * 0.25})`;
+      ctx.lineWidth = corridor.width - 4;
+      ctx.setLineDash([7, 9]);
+      this._tracePolyline(ctx, corridor.points);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Illuminated secret bridge when revealed by periscope
+      if (alpha > 0.03) {
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = 'rgba(107, 192, 214, 0.35)';
+        ctx.lineWidth = corridor.width + 6;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#bfe8f2';
+        ctx.lineWidth = corridor.width - 8;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#3b8ea5';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 10]);
+        this._tracePolyline(ctx, corridor.points);
         ctx.stroke();
       }
 
-      // Subtle terraced sluice indicator notches (purely atmospheric foundation)
-      const notchCount = levelConfig ? Math.min(levelConfig.sluiceCount, 6) : 2;
-      ctx.fillStyle = 'rgba(199, 169, 101, 0.45)';
-      for (let j = 0; j < notchCount; j += 1) {
-        const nx = w * (0.2 + (j + 0.5) * (0.6 / notchCount));
-        const ny = startY + ((j % (tierCount - 1)) + 0.65) * bandHeight;
-        ctx.fillRect(nx - 6, ny - 4, 12, 8);
+      ctx.restore();
+    }
+
+    _drawSentries(ctx, board) {
+      for (let i = 0; i < board.sentries.length; i += 1) {
+        const s = board.sentries[i];
+
+        // Visible patrol path track
+        if (s.path && s.path.length >= 2) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(245, 240, 225, 0.36)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([7, 7]);
+          this._tracePolyline(ctx, s.path);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Patrol endpoints
+          ctx.fillStyle = 'rgba(224, 148, 96, 0.72)';
+          for (let p = 0; p < s.path.length; p += 1) {
+            ctx.beginPath();
+            ctx.arc(s.path[p].x, s.path[p].y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Sentry character (clean 2D terraced warden with directional visor cone)
+        ctx.save();
+        ctx.translate(s.x, s.y);
+
+        // Directional sight cone
+        ctx.save();
+        ctx.rotate(s.facing);
+        const coneGrad = ctx.createLinearGradient(0, 0, 56, 0);
+        coneGrad.addColorStop(0, 'rgba(235, 145, 92, 0.34)');
+        coneGrad.addColorStop(1, 'rgba(235, 145, 92, 0)');
+        ctx.fillStyle = coneGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(56, -20);
+        ctx.lineTo(56, 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Shadow & body
+        ctx.fillStyle = 'rgba(10, 12, 9, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(0, 11, 14, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#3c3128';
+        ctx.strokeStyle = '#f5f0e1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, s.radius - 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Conical straw-hat rim accent & glowing lantern eye
+        ctx.fillStyle = '#c98e5b';
+        ctx.beginPath();
+        ctx.arc(0, -3, 8, Math.PI, 0);
+        ctx.fill();
+
+        const eyeX = Math.cos(s.facing) * 7;
+        const eyeY = Math.sin(s.facing) * 7;
+        ctx.fillStyle = '#ffbf7a';
+        ctx.beginPath();
+        ctx.arc(eyeX, eyeY, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    _drawPeriscopes(ctx, board) {
+      for (let i = 0; i < board.periscopes.length; i += 1) {
+        const scope = board.periscopes[i];
+        const pulse = 0.6 + Math.sin(board.ambientTime * 3 + i) * 0.25;
+
+        // Sight beam toward hidden corridor when active
+        if (scope.revealProgress > 0.03 && scope.targetPoint) {
+          ctx.save();
+          ctx.globalAlpha = scope.revealProgress * 0.42;
+          const beamGrad = ctx.createLinearGradient(
+            scope.x,
+            scope.y,
+            scope.targetPoint.x,
+            scope.targetPoint.y
+          );
+          beamGrad.addColorStop(0, 'rgba(107, 192, 214, 0.85)');
+          beamGrad.addColorStop(1, 'rgba(191, 232, 242, 0.12)');
+          ctx.strokeStyle = beamGrad;
+          ctx.lineWidth = 14;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(scope.x, scope.y - 10);
+          ctx.lineTo(scope.targetPoint.x, scope.targetPoint.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(scope.x, scope.y);
+
+        // Clear interactive halo
+        ctx.strokeStyle = scope.hovered
+          ? '#bfe8f2'
+          : `rgba(107, 192, 214, ${scope.active ? 0.85 : pulse * 0.65})`;
+        ctx.lineWidth = scope.hovered ? 3 : 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, scope.radius + (scope.hovered ? 4 : 2), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Base plinth
+        ctx.fillStyle = '#25444d';
+        ctx.strokeStyle = '#b58d63';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Rising brass/bamboo periscope mast
+        const lift = 6 + scope.revealProgress * 8;
+        ctx.fillStyle = '#c9a66b';
+        ctx.strokeStyle = '#332316';
+        ctx.lineWidth = 1.6;
+        this._roundRect(ctx, -4, -lift - 10, 8, lift + 10, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // Periscope hood & glowing lens
+        const hoodDir = scope.targetPoint && scope.targetPoint.x < scope.x ? -1 : 1;
+        this._roundRect(ctx, hoodDir > 0 ? -4 : -11, -lift - 14, 15, 9, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = scope.active ? '#8ce8ff' : '#6bc0d6';
+        ctx.beginPath();
+        ctx.arc(hoodDir * 8, -lift - 9.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    _drawPrismStalks(ctx, board) {
+      for (let i = 0; i < board.prismStalks.length; i += 1) {
+        const prism = board.prismStalks[i];
+        const pulse = 0.6 + Math.sin(board.ambientTime * 2.6 + i * 1.1) * 0.25;
+
+        ctx.save();
+        ctx.translate(prism.x, prism.y);
+
+        // Interactive focus ring so rotatable objects stand out clearly
+        ctx.strokeStyle = prism.hovered
+          ? '#f5f0e1'
+          : `rgba(245, 240, 225, ${pulse * 0.55})`;
+        ctx.lineWidth = prism.hovered ? 3 : 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, prism.radius + (prism.hovered ? 4 : 2), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Stalk base node
+        ctx.fillStyle = '#335938';
+        ctx.strokeStyle = '#8cc275';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Rotatable crystal prism & directional indicator ray
+        ctx.rotate(prism.angle);
+
+        // Subtle directional refraction indicator
+        const rayGrad = ctx.createLinearGradient(0, 0, 36, 0);
+        rayGrad.addColorStop(0, 'rgba(191, 232, 242, 0.72)');
+        rayGrad.addColorStop(1, 'rgba(191, 232, 242, 0)');
+        ctx.strokeStyle = rayGrad;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(36, 0);
+        ctx.stroke();
+
+        // Faceted crystal prism triangle/diamond pointing along +X
+        ctx.fillStyle = prism.hovered ? '#d4f5fc' : '#96dce8';
+        ctx.strokeStyle = '#f5f0e1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(-9, -11);
+        ctx.lineTo(-5, 0);
+        ctx.lineTo(-9, 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Center bamboo pivot pin
+        ctx.fillStyle = '#5a402a';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
       }
     }
 
@@ -293,40 +773,23 @@
       }
     }
 
-    _drawStagePlaceholder(ctx, w, h, levelConfig) {
-      const pulse = 0.72 + Math.sin(this._elapsed * 2) * 0.08;
-      const boxW = Math.min(440, w * 0.82);
-      const boxH = 88;
-      const boxX = (w - boxW) * 0.5;
-      const boxY = h * 0.5 - boxH * 0.5;
+    _tracePolyline(ctx, points) {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i += 1) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+    }
 
-      ctx.save();
-      ctx.fillStyle = 'rgba(30, 34, 26, 0.8)';
-      ctx.strokeStyle = `rgba(181, 141, 99, ${pulse * 0.6})`;
-      ctx.lineWidth = 1.5;
-
-      this._roundRect(ctx, boxX, boxY, boxW, boxH, 14);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f5f0e1';
-      ctx.font = '600 17px Georgia, serif';
-      ctx.fillText(
-        `Terrace ${levelConfig.id}: ${levelConfig.name}`,
-        w * 0.5,
-        boxY + 32
-      );
-
-      ctx.fillStyle = '#d6ceb8';
-      ctx.font = '13px "Segoe UI", sans-serif';
-      ctx.fillText(
-        `${levelConfig.terraceCount} terraces \u2022 ${levelConfig.sluiceCount} sluices \u2022 Canvas ready for gameplay`,
-        w * 0.5,
-        boxY + 58
-      );
-      ctx.restore();
+    _getPolylineMidpoint(points) {
+      if (points.length === 2) {
+        return {
+          x: (points[0].x + points[1].x) * 0.5,
+          y: (points[0].y + points[1].y) * 0.5,
+        };
+      }
+      const midIndex = Math.floor(points.length / 2);
+      return points[midIndex];
     }
 
     _roundRect(ctx, x, y, width, height, radius) {
