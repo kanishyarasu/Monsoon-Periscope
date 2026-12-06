@@ -170,6 +170,7 @@
         this._drawPeriscopes(ctx, board);
         this._drawPrismStalks(ctx, board);
         this._drawPlayer(ctx, board);
+        this._drawInvalidMoveEffects(ctx, board);
         this._drawDetectionAlert(ctx, board);
         this._drawRotationEffects(ctx, board);
         this._drawGravityWarning(ctx, gameState, board);
@@ -523,9 +524,42 @@
       }
 
       const alpha = corridor.revealAlpha || 0;
+      const isUnlocked = Boolean(corridor.revealed || corridor.detected);
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+
+      if (!isUnlocked) {
+        // Locked/unrevealed safe corridor: dimmed dashed silhouette until scanned by periscope
+        ctx.strokeStyle = 'rgba(111, 80, 51, 0.45)';
+        ctx.lineWidth = corridor.width + 2;
+        ctx.setLineDash([7, 7]);
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(203, 185, 148, 0.35)';
+        ctx.lineWidth = corridor.width - 8;
+        this._tracePolyline(ctx, corridor.points);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const mid = this._getPolylineMidpoint(corridor.points);
+        ctx.fillStyle = 'rgba(34, 29, 22, 0.72)';
+        ctx.strokeStyle = 'rgba(214, 206, 184, 0.45)';
+        ctx.lineWidth = 1.2;
+        this._roundRect(ctx, mid.x - 10, mid.y - 8, 20, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(245, 240, 225, 0.65)';
+        ctx.font = '700 9px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', mid.x, mid.y + 0.5);
+
+        ctx.restore();
+        return;
+      }
 
       // Green highlight aura when scanned & verified safe by periscope vision
       if (alpha > 0.02) {
@@ -536,29 +570,20 @@
       }
 
       // Bamboo rails
-      ctx.strokeStyle = alpha > 0.25 ? '#2f6e3a' : '#6f5033';
+      ctx.strokeStyle = alpha > 0.25 ? '#2f6e3a' : '#4a6b48';
       ctx.lineWidth = corridor.width + 6;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
-      // Walkway deck: transitions smoothly from neutral bamboo cream to vibrant safe green
-      ctx.strokeStyle = alpha > 0.25 ? '#59c76b' : '#cbb994';
+      // Walkway deck: unlocked safe green/bamboo vs bright active scan green
+      ctx.strokeStyle = alpha > 0.25 ? '#59c76b' : '#85b87b';
       ctx.lineWidth = corridor.width - 2;
       this._tracePolyline(ctx, corridor.points);
       ctx.stroke();
 
-      if (alpha > 0.02 && alpha < 1) {
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = '#59c76b';
-        ctx.lineWidth = corridor.width - 2;
-        this._tracePolyline(ctx, corridor.points);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-
       // Plank seams
       ctx.strokeStyle =
-        alpha > 0.25 ? 'rgba(24, 64, 32, 0.45)' : 'rgba(90, 64, 42, 0.45)';
+        alpha > 0.25 ? 'rgba(24, 64, 32, 0.45)' : 'rgba(36, 68, 38, 0.42)';
       ctx.lineWidth = 2;
       ctx.setLineDash([2, 12]);
       this._tracePolyline(ctx, corridor.points);
@@ -568,7 +593,7 @@
       // Safe green marker pips at corridor ends
       const start = corridor.points[0];
       const end = corridor.points[corridor.points.length - 1];
-      ctx.fillStyle = alpha > 0.25 ? '#b6f7bf' : '#8cc275';
+      ctx.fillStyle = alpha > 0.25 ? '#b6f7bf' : '#a8e3a1';
       ctx.beginPath();
       ctx.arc(start.x, start.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
       ctx.arc(end.x, end.y, alpha > 0.25 ? 5.5 : 4.5, 0, Math.PI * 2);
@@ -1159,7 +1184,8 @@
         ctx.restore();
       }
 
-      const bob = p.moving ? Math.sin(p.walkPhase) * 2.2 : 0;
+      const bob = p.moving ? Math.abs(Math.sin(p.walkPhase)) * -3.2 : 0;
+      const stride = p.moving ? Math.sin(p.walkPhase) * 4.5 : 0;
 
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1169,6 +1195,20 @@
       ctx.beginPath();
       ctx.ellipse(0, 10, 11, 5, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Alternating walking stride pips when moving
+      if (p.moving) {
+        const perpX = -Math.sin(p.facing) * 5;
+        const perpY = Math.cos(p.facing) * 5;
+        const fwdX = Math.cos(p.facing) * stride;
+        const fwdY = Math.sin(p.facing) * stride;
+
+        ctx.fillStyle = '#36271a';
+        ctx.beginPath();
+        ctx.arc(perpX + fwdX, 7 + perpY + fwdY * 0.4, 3.2, 0, Math.PI * 2);
+        ctx.arc(-perpX - fwdX, 7 - perpY - fwdY * 0.4, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.translate(0, bob);
 
@@ -1198,6 +1238,59 @@
       ctx.fill();
 
       ctx.restore();
+    }
+
+    _drawInvalidMoveEffects(ctx, board) {
+      const effects = board.invalidMoveEffects || [];
+      if (effects.length === 0) {
+        return;
+      }
+
+      for (let i = 0; i < effects.length; i += 1) {
+        const fx = effects[i];
+        const t = fx.progress;
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const alpha = Math.max(0, 1 - t);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(fx.x, fx.y);
+
+        ctx.strokeStyle = '#ff786b';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 + easeOut * 16, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp red X icon
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-6, -6);
+        ctx.lineTo(6, 6);
+        ctx.moveTo(6, -6);
+        ctx.lineTo(-6, 6);
+        ctx.stroke();
+
+        if (fx.label) {
+          ctx.fillStyle = 'rgba(42, 20, 18, 0.9)';
+          ctx.strokeStyle = '#ff8b7d';
+          ctx.lineWidth = 1.2;
+          const pillW = Math.max(78, fx.label.length * 6.8 + 18);
+          const yOff = -24 - easeOut * 10;
+          this._roundRect(ctx, -pillW * 0.5, yOff - 9, pillW, 18, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffd5cf';
+          ctx.font = '700 10px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fx.label, 0, yOff);
+        }
+
+        ctx.restore();
+      }
     }
 
     _drawDetectionAlert(ctx, board) {

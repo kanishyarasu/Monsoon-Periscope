@@ -162,6 +162,9 @@
             )
           ) {
             corridor.detected = true;
+            if (corridor.type === 'safe' || corridor.type === 'hidden') {
+              corridor.revealed = true;
+            }
             detectedCorridorIds.add(corridor.id);
           }
         }
@@ -291,7 +294,7 @@
         if (pt.y > cMaxY) cMaxY = pt.y;
       }
 
-      const pad = Math.max(14, (corridor.width || 24) * 0.55);
+      const pad = Math.max(16, (corridor.width || 24) * 0.65);
       const rMinX = Math.min(x1, x2);
       const rMaxX = Math.max(x1, x2);
       const rMinY = Math.min(y1, y2);

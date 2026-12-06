@@ -46,6 +46,7 @@
 
       this.selectedPrismId = null;
       this.rotationEffects = [];
+      this.invalidMoveEffects = [];
 
       this.flowOffset = 0;
       this.ambientTime = 0;
@@ -83,6 +84,7 @@
       this.nextGravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.LEFT;
 
       this.rotationEffects = [];
+      this.invalidMoveEffects = [];
       this.detectionAlert = null;
       this._lastBlockedFxTime = -10;
 
@@ -338,7 +340,7 @@
         }
       }
 
-      // Advance and prune visual feedback ripples
+      // Advance and prune visual feedback ripples & invalid move markers
       for (let i = this.rotationEffects.length - 1; i >= 0; i -= 1) {
         const fx = this.rotationEffects[i];
         fx.progress += dtSeconds / fx.duration;
@@ -347,16 +349,29 @@
         }
       }
 
+      for (let i = this.invalidMoveEffects.length - 1; i >= 0; i -= 1) {
+        const fx = this.invalidMoveEffects[i];
+        fx.progress += dtSeconds / fx.duration;
+        if (fx.progress >= 1) {
+          this.invalidMoveEffects.splice(i, 1);
+        }
+      }
+
       // Update sentry patrols and smooth endpoint turning animations
       this._updateSentries(dtSeconds);
 
-      let blockedBump = false;
+      let playerMoveResult = {
+        movedDist: 0,
+        blockedBump: false,
+        zoneId: null,
+        zoneLabel: '',
+      };
       let detectionResult = { detected: false, reason: '' };
 
       if (gameState === GAME_STATES.PLAYING) {
         this._updateMovableObjects(dtSeconds);
         if (this.player) {
-          blockedBump = this._updatePlayer(dtSeconds);
+          playerMoveResult = this._updatePlayer(dtSeconds);
         }
       }
 
@@ -375,7 +390,8 @@
         return {
           detected: false,
           overflowCritical: true,
-          blockedBump,
+          blockedBump: playerMoveResult.blockedBump,
+          playerMoved: playerMoveResult,
           reason: 'Monsoon runoff reached critical overflow limit (100%).',
         };
       }
@@ -408,7 +424,8 @@
       return {
         detected: detectionResult.detected,
         overflowCritical: false,
-        blockedBump,
+        blockedBump: playerMoveResult.blockedBump,
+        playerMoved: playerMoveResult,
         reason: detectionResult.reason,
       };
     }
@@ -558,14 +575,14 @@
 
       if (!hasManualInput && surgeScale <= 0.5) {
         p.moving = false;
-        return false;
+        return { movedDist: 0, blockedBump: false, zoneId: null, zoneLabel: '' };
       }
 
       // Moving with gravity is slightly faster; moving against gravity has gentle resistance
       let speedMultiplier = 1;
       if (hasManualInput) {
         const dot = moveDx * gVec.x + moveDy * gVec.y;
-        speedMultiplier = 1 + dot * 0.2;
+        speedMultiplier = 1 + dot * 0.22;
       }
 
       const vx =
@@ -583,6 +600,8 @@
         y: desiredY,
         blockedByPatrol: false,
         blockedByObstacle: false,
+        blockedByBoundary: false,
+        blockedReason: '',
       };
       if (HillsidePaddy.CollisionSystem) {
         resolved = HillsidePaddy.CollisionSystem.resolvePlayerMovement(
@@ -597,13 +616,17 @@
       p.x = resolved.x;
       p.y = resolved.y;
 
+      let zoneInfo = { zoneId: null, zoneLabel: '' };
       if (movedDist > 0.15) {
         p.moving = true;
-        p.walkPhase += dtSeconds * 10;
+        p.walkPhase += dtSeconds * 11;
         if (hasManualInput) {
           const targetAngle = Math.atan2(moveDy, moveDx);
           const angleDelta = this._normalizeAngle(targetAngle - p.facing);
           p.facing += angleDelta * Math.min(1, dtSeconds * 14);
+        }
+        if (HillsidePaddy.CollisionSystem) {
+          zoneInfo = HillsidePaddy.CollisionSystem.getPlayerZone(this, p.x, p.y);
         }
       } else {
         p.moving = false;
@@ -612,23 +635,33 @@
         }
       }
 
+      let blockedBump = false;
+      const hitInvalidBoundary =
+        resolved.blockedByPatrol ||
+        resolved.blockedByObstacle ||
+        (resolved.blockedByBoundary && movedDist < 0.25 && hasManualInput);
+
       if (
-        (resolved.blockedByPatrol || resolved.blockedByObstacle) &&
-        this.ambientTime - this._lastBlockedFxTime > 0.45
+        hitInvalidBoundary &&
+        this.ambientTime - this._lastBlockedFxTime > 0.48
       ) {
         this._lastBlockedFxTime = this.ambientTime;
-        this.rotationEffects.push({
-          x: p.x,
-          y: p.y,
+        this.invalidMoveEffects.push({
+          x: p.x + moveDx * 16,
+          y: p.y + moveDy * 16,
           progress: 0,
-          duration: 0.55,
-          label: resolved.blockedByPatrol ? 'PATROL BLOCKED' : 'BLOCKED',
-          color: '#ff907a',
+          duration: 0.58,
+          label: resolved.blockedReason || 'BLOCKED',
         });
-        return true;
+        blockedBump = true;
       }
 
-      return false;
+      return {
+        movedDist,
+        blockedBump,
+        zoneId: zoneInfo.zoneId,
+        zoneLabel: zoneInfo.zoneLabel,
+      };
     }
 
     /**
@@ -704,20 +737,45 @@
       }
 
       // Otherwise set click/tap destination if inside a walkable terrace/corridor
-      if (
-        this.player &&
-        HillsidePaddy.CollisionSystem &&
-        HillsidePaddy.CollisionSystem.isPointWalkable(
+      if (this.player && HillsidePaddy.CollisionSystem) {
+        if (
+          HillsidePaddy.CollisionSystem.isPointWalkable(
+            this,
+            logicalX,
+            logicalY,
+            this.player.radius
+          )
+        ) {
+          this.setPlayerMoveTarget(logicalX, logicalY);
+          return {
+            rotated: false,
+            moved: true,
+            invalidMove: false,
+            prismId: null,
+            periscopeId: null,
+            sluiceId: null,
+          };
+        }
+
+        // Clear visual feedback for invalid click/tap destination
+        const reason = HillsidePaddy.CollisionSystem.diagnoseBlockedPoint(
           this,
           logicalX,
           logicalY,
           this.player.radius
-        )
-      ) {
-        this.setPlayerMoveTarget(logicalX, logicalY);
+        );
+        this.invalidMoveEffects.push({
+          x: logicalX,
+          y: logicalY,
+          progress: 0,
+          duration: 0.62,
+          label: reason,
+        });
         return {
           rotated: false,
-          moved: true,
+          moved: false,
+          invalidMove: true,
+          reason,
           prismId: null,
           periscopeId: null,
           sluiceId: null,
@@ -947,9 +1005,9 @@
           id: 'terrace-center-step',
           label: 'Center Weir',
           x: 500,
-          y: 214,
+          y: 196,
           width: 220,
-          height: 82,
+          height: 92,
           tier: 0,
         });
       }
@@ -1077,10 +1135,11 @@
           type: 'safe',
           width: 28,
           detected: false,
+          revealed: false,
           revealAlpha: 0,
           points: [
-            { x: 440, y: 204 },
-            { x: 760, y: 204 },
+            { x: 440, y: 190 },
+            { x: 760, y: 190 },
           ],
         },
         {
@@ -1088,6 +1147,7 @@
           type: 'safe',
           width: 28,
           detected: false,
+          revealed: false,
           revealAlpha: 0,
           points: [
             { x: 480, y: 376 },
@@ -1099,6 +1159,7 @@
           type: 'safe',
           width: 28,
           detected: false,
+          revealed: false,
           revealAlpha: 0,
           points: [
             { x: 880, y: 436 },
@@ -1110,6 +1171,7 @@
           type: 'safe',
           width: 28,
           detected: false,
+          revealed: false,
           revealAlpha: 0,
           points: [
             { x: 570, y: 580 },

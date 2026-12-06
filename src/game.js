@@ -157,6 +157,8 @@
       if (result && result.rotated) {
         this.sound.playPrismRotate();
         this._recordPlayerAction();
+      } else if (result && result.invalidMove) {
+        this.sound.playBlockedBump();
       }
     }
 
@@ -300,6 +302,20 @@
 
       if (state === HillsidePaddy.GAME_STATES.PLAYING) {
         this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
+        if (
+          outcome &&
+          outcome.playerMoved &&
+          outcome.playerMoved.movedDist > 0.15 &&
+          this.board.player
+        ) {
+          this.stateManager.updatePlayerState({
+            x: this.board.player.x,
+            y: this.board.player.y,
+            zoneId: outcome.playerMoved.zoneId,
+            zoneLabel: outcome.playerMoved.zoneLabel,
+            distanceMoved: outcome.playerMoved.movedDist,
+          });
+        }
       }
 
       if (outcome && outcome.blockedBump) {

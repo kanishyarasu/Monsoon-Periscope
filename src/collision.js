@@ -22,6 +22,11 @@
       let nextX = desiredX;
       let nextY = desiredY;
 
+      let blockedByObstacle = false;
+      let blockedByPatrol = false;
+      let blockedByBoundary = false;
+      let blockedReason = '';
+
       // Try full step; if outside walkable terrain (or if currently caught in flood), keep safe movement
       const wasWalkable = this.isPointWalkable(board, player.x, player.y, r);
       if (wasWalkable && !this.isPointWalkable(board, nextX, nextY, r)) {
@@ -29,19 +34,22 @@
         const canY = this.isPointWalkable(board, player.x, nextY, r);
         if (canX && !canY) {
           nextY = player.y;
+          blockedByBoundary = true;
         } else if (canY && !canX) {
           nextX = player.x;
+          blockedByBoundary = true;
         } else {
           nextX = player.x;
           nextY = player.y;
+          blockedByBoundary = true;
         }
+        blockedReason = this.diagnoseBlockedPoint(board, desiredX, desiredY, r);
       } else if (!wasWalkable && !this.isPointWalkable(board, nextX, nextY, r, true)) {
         nextX = player.x;
         nextY = player.y;
+        blockedByBoundary = true;
+        blockedReason = this.diagnoseBlockedPoint(board, desiredX, desiredY, r);
       }
-
-      let blockedByObstacle = false;
-      let blockedByPatrol = false;
 
       // Resolve against static obstacles
       const obstacles = board.obstacles || [];
@@ -167,6 +175,16 @@
       if (wasWalkable && !this.isPointWalkable(board, nextX, nextY, r)) {
         nextX = player.x;
         nextY = player.y;
+        blockedByBoundary = true;
+        if (!blockedReason) {
+          blockedReason = this.diagnoseBlockedPoint(board, desiredX, desiredY, r);
+        }
+      }
+
+      if (blockedByPatrol) {
+        blockedReason = 'SENTRY PATROL';
+      } else if (blockedByObstacle && !blockedReason) {
+        blockedReason = 'OBSTACLE';
       }
 
       return {
@@ -174,6 +192,8 @@
         y: nextY,
         blockedByPatrol,
         blockedByObstacle,
+        blockedByBoundary,
+        blockedReason,
       };
     }
 
@@ -268,7 +288,7 @@
     }
 
     /**
-     * Checks whether (x, y) lies inside any walkable terrace or unlocked, unflooded corridor.
+     * Checks whether (x, y) lies inside any walkable terrace or revealed, unflooded safe corridor.
      */
     static isPointWalkable(board, x, y, radius = 12, allowFloodEscape = false) {
       const margin = Math.max(6, radius * 0.65);
@@ -295,6 +315,9 @@
         if (c.floodBlocked && !allowFloodEscape) {
           continue;
         }
+        if (c.type === 'safe' && !c.revealed && !c.detected) {
+          continue;
+        }
         if (c.type === 'hidden' && !c.detected && (c.revealAlpha || 0) < 0.45) {
           continue;
         }
@@ -319,6 +342,98 @@
       }
 
       return false;
+    }
+
+    /**
+     * Identifies why a target point is invalid/blocked for clear user feedback.
+     * @returns {string}
+     */
+    static diagnoseBlockedPoint(board, x, y, radius = 13) {
+      const corridors = board.corridors || [];
+      for (let i = 0; i < corridors.length; i += 1) {
+        const c = corridors[i];
+        if (!c.points || c.points.length < 2) {
+          continue;
+        }
+        const halfWidth = (c.width || 26) * 0.5 + 14;
+        for (let p = 0; p < c.points.length - 1; p += 1) {
+          const d = this._distancePointToSegment(
+            x,
+            y,
+            c.points[p].x,
+            c.points[p].y,
+            c.points[p + 1].x,
+            c.points[p + 1].y
+          );
+          if (d <= halfWidth) {
+            if (c.type === 'blocked') {
+              return 'BLOCKED PATH';
+            }
+            if (c.floodBlocked) {
+              return 'FLOODED PATH';
+            }
+            if (c.type === 'safe' && !c.revealed && !c.detected) {
+              return 'UNREVEALED CORRIDOR';
+            }
+            if (c.type === 'hidden' && !c.detected) {
+              return 'HIDDEN PATH';
+            }
+          }
+        }
+      }
+
+      const sentries = board.sentries || [];
+      for (let i = 0; i < sentries.length; i += 1) {
+        if (Math.hypot(x - sentries[i].x, y - sentries[i].y) <= (sentries[i].visionRange || 84)) {
+          return 'SENTRY ZONE';
+        }
+      }
+
+      const obstacles = board.obstacles || [];
+      for (let i = 0; i < obstacles.length; i += 1) {
+        if (Math.hypot(x - obstacles[i].x, y - obstacles[i].y) <= (obstacles[i].radius || 18) + radius + 6) {
+          return 'OBSTACLE';
+        }
+      }
+
+      return 'TERRACE WALL';
+    }
+
+    /**
+     * Returns the terrace or corridor zone currently containing (x, y).
+     */
+    static getPlayerZone(board, x, y) {
+      const terraces = board.terraces || [];
+      for (let i = 0; i < terraces.length; i += 1) {
+        const t = terraces[i];
+        if (x >= t.x && x <= t.x + t.width && y >= t.y && y <= t.y + t.height) {
+          return { zoneId: t.id, zoneLabel: t.label };
+        }
+      }
+
+      const corridors = board.corridors || [];
+      for (let i = 0; i < corridors.length; i += 1) {
+        const c = corridors[i];
+        if (!c.points || c.points.length < 2) {
+          continue;
+        }
+        const halfWidth = (c.width || 26) * 0.5 + 10;
+        for (let p = 0; p < c.points.length - 1; p += 1) {
+          const d = this._distancePointToSegment(
+            x,
+            y,
+            c.points[p].x,
+            c.points[p].y,
+            c.points[p + 1].x,
+            c.points[p + 1].y
+          );
+          if (d <= halfWidth) {
+            return { zoneId: c.id, zoneLabel: 'Safe Corridor' };
+          }
+        }
+      }
+
+      return { zoneId: 'terrace-source', zoneLabel: 'Upper Spring' };
     }
 
     /**

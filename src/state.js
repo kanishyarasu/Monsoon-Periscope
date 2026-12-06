@@ -20,6 +20,7 @@
       this._gravityShiftCount = 0;
       this._soundEnabled = true;
       this._detection = this._createEmptyDetection();
+      this._player = this._createEmptyPlayerState();
       this._gameOverReason = '';
 
       this._listeners = new Set();
@@ -96,6 +97,7 @@
           actionsUntilGravityShift === 1,
         soundEnabled: this._soundEnabled,
         detection: this._detection,
+        player: this._player,
         gameOverReason: this._gameOverReason,
       };
     }
@@ -287,6 +289,35 @@
       }
     }
 
+    /**
+     * Updates player position, active zone, and distance traveled after successful movement.
+     * Emits to subscribers when entering a new terrace/corridor zone or completing a stride step.
+     * @param {{x: number, y: number, zoneId: string, zoneLabel: string, distanceMoved: number}} info
+     */
+    updatePlayerState(info) {
+      if (!info || this._state !== HillsidePaddy.GAME_STATES.PLAYING) {
+        return;
+      }
+
+      const prevZone = this._player.zoneId;
+      const prevSteps = this._player.steps;
+      const nextDist = this._player.distanceMoved + (info.distanceMoved || 0);
+      const nextSteps = Math.floor(nextDist / 28);
+
+      this._player = {
+        x: Math.round(info.x),
+        y: Math.round(info.y),
+        zoneId: info.zoneId || prevZone,
+        zoneLabel: info.zoneLabel || this._player.zoneLabel,
+        distanceMoved: nextDist,
+        steps: nextSteps,
+      };
+
+      if (this._player.zoneId !== prevZone || nextSteps !== prevSteps) {
+        this._emit(this._state);
+      }
+    }
+
     triggerGameOver(reason = '') {
       if (this._state === HillsidePaddy.GAME_STATES.PLAYING) {
         this._gameOverReason = reason;
@@ -326,12 +357,24 @@
       };
     }
 
+    _createEmptyPlayerState() {
+      return {
+        x: 215,
+        y: 184,
+        zoneId: 'terrace-source',
+        zoneLabel: 'Upper Spring',
+        distanceMoved: 0,
+        steps: 0,
+      };
+    }
+
     _resetLevelMetrics() {
       this._moves = 0;
       this._waterLevel = 0;
       this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
       this._gravityShiftCount = 0;
       this._detection = this._createEmptyDetection();
+      this._player = this._createEmptyPlayerState();
       this._gameOverReason = '';
     }
 
