@@ -167,6 +167,8 @@
         this._drawSentries(ctx, board);
         this._drawPeriscopes(ctx, board);
         this._drawPrismStalks(ctx, board);
+        this._drawPlayer(ctx, board);
+        this._drawDetectionAlert(ctx, board);
         this._drawRotationEffects(ctx, board);
 
         ctx.restore();
@@ -701,27 +703,56 @@
             ctx.arc(s.path[p].x, s.path[p].y, 4, 0, Math.PI * 2);
             ctx.fill();
           }
+
+          // Highlight currently occupied patrol path span that player cannot cross
+          if (HillsidePaddy.CollisionSystem) {
+            const span = HillsidePaddy.CollisionSystem.getSentryOccupiedSpan(s);
+            if (span) {
+              ctx.strokeStyle = 'rgba(235, 110, 88, 0.55)';
+              ctx.lineWidth = 6;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(span.x1, span.y1);
+              ctx.lineTo(span.x2, span.y2);
+              ctx.stroke();
+            }
+          }
           ctx.restore();
         }
 
-        // Sentry character (clean 2D terraced warden with directional visor cone)
+        // Sentry character (clean 2D terraced warden with clear detection area)
         ctx.save();
         ctx.translate(s.x, s.y);
 
-        // Directional sight cone
+        // Clear detection danger cone matching CollisionSystem visionRange & visionHalfAngle
+        const range = s.visionRange || 86;
+        const halfAngle = s.visionHalfAngle || 0.48;
         ctx.save();
         ctx.rotate(s.facing);
-        const coneGrad = ctx.createLinearGradient(0, 0, 56, 0);
-        coneGrad.addColorStop(0, 'rgba(235, 145, 92, 0.34)');
-        coneGrad.addColorStop(1, 'rgba(235, 145, 92, 0)');
+        const coneGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, range);
+        coneGrad.addColorStop(0, 'rgba(240, 96, 78, 0.44)');
+        coneGrad.addColorStop(0.7, 'rgba(235, 130, 82, 0.24)');
+        coneGrad.addColorStop(1, 'rgba(235, 130, 82, 0.04)');
         ctx.fillStyle = coneGrad;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(56, -20);
-        ctx.lineTo(56, 20);
+        ctx.arc(0, 0, range, -halfAngle, halfAngle);
         ctx.closePath();
         ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 128, 108, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
+
+        // Subtle danger proximity ring around sentry body
+        ctx.strokeStyle = 'rgba(240, 108, 88, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, s.radius + 2, 0, Math.PI * 2);
+        ctx.stroke();
 
         // Shadow & body
         ctx.fillStyle = 'rgba(10, 12, 9, 0.35)';
@@ -966,6 +997,112 @@
 
         ctx.restore();
       }
+    }
+
+    _drawPlayer(ctx, board) {
+      const p = board.player;
+      if (!p) {
+        return;
+      }
+
+      // Draw click/tap destination marker when moving to target
+      if (p.targetPos) {
+        const pulse = 0.55 + Math.sin(board.ambientTime * 6) * 0.25;
+        ctx.save();
+        ctx.strokeStyle = `rgba(140, 224, 154, ${pulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.targetPos.x, p.targetPos.y, 8 + pulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const bob = p.moving ? Math.sin(p.walkPhase) * 2.2 : 0;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(10, 12, 9, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 11, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(0, bob);
+
+      // Paddy-green cloak body
+      ctx.fillStyle = '#4e9658';
+      ctx.strokeStyle = '#f5f0e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bamboo sun/rain hat & direction indicator pip
+      ctx.fillStyle = '#d4b47d';
+      ctx.strokeStyle = '#5a402a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -1, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const dirX = Math.cos(p.facing) * 8;
+      const dirY = Math.sin(p.facing) * 8;
+      ctx.fillStyle = '#f5f0e1';
+      ctx.beginPath();
+      ctx.arc(dirX, dirY, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawDetectionAlert(ctx, board) {
+      const alert = board.detectionAlert;
+      if (!alert) {
+        return;
+      }
+
+      const pulse = 0.65 + Math.sin(alert.timer * 10) * 0.35;
+
+      ctx.save();
+      // Alert spotlight line between spotting sentry and player
+      ctx.strokeStyle = `rgba(255, 96, 82, ${0.55 + pulse * 0.35})`;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(alert.sentryX, alert.sentryY);
+      ctx.lineTo(alert.x, alert.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Alert rings around both sentry and player
+      const points = [
+        { x: alert.x, y: alert.y },
+        { x: alert.sentryX, y: alert.sentryY },
+      ];
+      for (let i = 0; i < points.length; i += 1) {
+        ctx.fillStyle = 'rgba(255, 82, 68, 0.25)';
+        ctx.beginPath();
+        ctx.arc(points[i].x, points[i].y, 24 + pulse * 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ff6b5c';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(points[i].x, points[i].y, 20 + pulse * 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Floating "SPOTTED!" tag
+      ctx.fillStyle = '#ff8b7d';
+      ctx.font = '700 13px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SPOTTED!', alert.x, alert.y - 30);
+
+      ctx.restore();
     }
 
     _drawRotationEffects(ctx, board) {

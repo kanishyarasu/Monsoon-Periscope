@@ -5,7 +5,7 @@
 
   /**
    * Top-level game coordinator linking state management, board entities,
-   * player input controls, responsive renderer, UI, and frame loop.
+   * player movement, prism/periscope controls, collision/detection audio, and render loop.
    */
   class Game {
     constructor() {
@@ -18,6 +18,7 @@
 
       this.canvas = canvas;
       this.stateManager = new HillsidePaddy.GameStateManager();
+      this.sound = new HillsidePaddy.SoundEffects();
       this.board = new HillsidePaddy.GameBoard();
       this.renderer = new HillsidePaddy.CanvasRenderer(canvas, canvasWrapper);
       this.ui = new HillsidePaddy.UIManager(this.stateManager);
@@ -26,12 +27,15 @@
       this._lastTimestamp = 0;
       this._unsubscribeState = null;
       this._loadedRunId = -1;
+      this._keysDown = new Set();
 
       this._tick = (timestamp) => this._loop(timestamp);
       this._onPointerMove = (event) => this._handlePointerMove(event);
       this._onPointerDown = (event) => this._handlePointerDown(event);
       this._onPointerLeave = () => this._handlePointerLeave();
       this._onKeyDown = (event) => this._handleKeyDown(event);
+      this._onKeyUp = (event) => this._handleKeyUp(event);
+      this._onBlur = () => this._clearMovementKeys();
     }
 
     /**
@@ -40,18 +44,23 @@
     start() {
       this.renderer.init();
       this.ui.init();
+
+      const snapshot = this.stateManager.getSnapshot();
+      this.sound.setEnabled(snapshot.soundEnabled);
       this.board.loadLevel(this.stateManager.levelConfig);
-      this._loadedRunId = this.stateManager.getSnapshot().runId;
+      this._loadedRunId = snapshot.runId;
       this.stateManager.setDetectionState(this.board.getDetectionSummary());
 
-      this._unsubscribeState = this.stateManager.subscribe((snapshot) =>
-        this._handleStateChange(snapshot)
+      this._unsubscribeState = this.stateManager.subscribe((nextSnapshot) =>
+        this._handleStateChange(nextSnapshot)
       );
 
       this.canvas.addEventListener('pointermove', this._onPointerMove);
       this.canvas.addEventListener('pointerdown', this._onPointerDown);
       this.canvas.addEventListener('pointerleave', this._onPointerLeave);
       global.addEventListener('keydown', this._onKeyDown);
+      global.addEventListener('keyup', this._onKeyUp);
+      global.addEventListener('blur', this._onBlur);
 
       this._lastTimestamp = global.performance.now();
       this._rafId = global.requestAnimationFrame(this._tick);
@@ -73,6 +82,8 @@
       this.canvas.removeEventListener('pointerdown', this._onPointerDown);
       this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
       global.removeEventListener('keydown', this._onKeyDown);
+      global.removeEventListener('keyup', this._onKeyUp);
+      global.removeEventListener('blur', this._onBlur);
 
       this.renderer.destroy();
       this.ui.destroy();
@@ -84,9 +95,11 @@
 
     _handleStateChange(snapshot) {
       const { GAME_STATES } = HillsidePaddy;
+      this.sound.setEnabled(snapshot.soundEnabled);
 
       if (snapshot.state !== GAME_STATES.PLAYING) {
         this.board.clearHover();
+        this._clearMovementKeys();
         this.canvas.style.cursor = 'default';
       }
 
@@ -108,8 +121,19 @@
         return;
       }
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
-      const hovering = this.board.handlePointerMove(point.x, point.y);
-      this.canvas.style.cursor = hovering ? 'pointer' : 'default';
+      const hoveringPrism = this.board.handlePointerMove(point.x, point.y);
+      const hoveringWalkable =
+        !hoveringPrism &&
+        HillsidePaddy.CollisionSystem &&
+        this.board.player &&
+        HillsidePaddy.CollisionSystem.isPointWalkable(
+          this.board,
+          point.x,
+          point.y,
+          this.board.player.radius
+        );
+      this.canvas.style.cursor =
+        hoveringPrism || hoveringWalkable ? 'pointer' : 'default';
     }
 
     _handlePointerDown(event) {
@@ -120,9 +144,11 @@
         return;
       }
 
+      this.sound.unlock();
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
       const result = this.board.handlePointerDown(point.x, point.y);
       if (result && result.rotated) {
+        this.sound.playPrismRotate();
         this.stateManager.recordAction();
         this.stateManager.setDetectionState(this.board.getDetectionSummary());
       }
@@ -138,36 +164,41 @@
         return;
       }
 
+      this.sound.unlock();
       const key = event.key;
+      const lower = key.length === 1 ? key.toLowerCase() : key;
       const isToolbarButtonFocused =
         event.target &&
         typeof event.target.closest === 'function' &&
         Boolean(event.target.closest('button'));
 
-      // Cycle prism selection
+      // Player movement keys (WASD / Arrow keys)
       if (
-        key === 'ArrowLeft' ||
+        lower === 'w' ||
+        lower === 'a' ||
+        lower === 's' ||
+        lower === 'd' ||
         key === 'ArrowUp' ||
-        key === 'a' ||
-        key === 'A' ||
-        key === 'w' ||
-        key === 'W'
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight'
       ) {
+        event.preventDefault();
+        this._keysDown.add(lower);
+        this._syncPlayerMovementInput();
+        return;
+      }
+
+      // Cycle prism selection (Q / E / [ / ] / Tab)
+      if (lower === 'q' || key === '[') {
         event.preventDefault();
         this.board.cycleSelectedPrism(-1);
         return;
       }
 
-      if (
-        key === 'ArrowRight' ||
-        key === 'ArrowDown' ||
-        key === 'd' ||
-        key === 'D' ||
-        key === 's' ||
-        key === 'S'
-      ) {
+      if (lower === 'e' || key === ']' || key === 'Tab') {
         event.preventDefault();
-        this.board.cycleSelectedPrism(1);
+        this.board.cycleSelectedPrism(event.shiftKey ? -1 : 1);
         return;
       }
 
@@ -182,18 +213,41 @@
 
       // Rotate selected prism 90 degrees clockwise
       const isRotateKey =
-        key === 'r' ||
-        key === 'R' ||
+        lower === 'r' ||
         ((key === ' ' || key === 'Enter') && !isToolbarButtonFocused);
 
       if (isRotateKey) {
         event.preventDefault();
         const result = this.board.rotateSelectedPrism();
         if (result && result.rotated) {
+          this.sound.playPrismRotate();
           this.stateManager.recordAction();
           this.stateManager.setDetectionState(this.board.getDetectionSummary());
         }
       }
+    }
+
+    _handleKeyUp(event) {
+      const key = event.key;
+      const lower = key.length === 1 ? key.toLowerCase() : key;
+      if (this._keysDown.delete(lower)) {
+        this._syncPlayerMovementInput();
+      }
+    }
+
+    _clearMovementKeys() {
+      this._keysDown.clear();
+      this.board.setPlayerInput(0, 0);
+    }
+
+    _syncPlayerMovementInput() {
+      let vx = 0;
+      let vy = 0;
+      if (this._keysDown.has('a') || this._keysDown.has('ArrowLeft')) vx -= 1;
+      if (this._keysDown.has('d') || this._keysDown.has('ArrowRight')) vx += 1;
+      if (this._keysDown.has('w') || this._keysDown.has('ArrowUp')) vy -= 1;
+      if (this._keysDown.has('s') || this._keysDown.has('ArrowDown')) vy += 1;
+      this.board.setPlayerInput(vx, vy);
     }
 
     _loop(timestamp) {
@@ -210,14 +264,23 @@
     }
 
     /**
-     * Frame update hook advancing ambient rain and board animations.
+     * Frame update hook advancing rain, sentry patrols, player movement, vision, and collisions.
      * @param {number} dtSeconds
      */
     update(dtSeconds) {
       const state = this.stateManager.state;
       this.renderer.update(dtSeconds, state, this.stateManager.levelConfig);
-      this.board.update(dtSeconds, state);
+      const outcome = this.board.update(dtSeconds, state);
       this.stateManager.setDetectionState(this.board.getDetectionSummary());
+
+      if (outcome && outcome.blockedBump) {
+        this.sound.playBlockedBump();
+      }
+
+      if (outcome && outcome.detected) {
+        this.sound.playDetectionAlert();
+        this.stateManager.triggerGameOver(outcome.reason);
+      }
     }
 
     /**

@@ -53,6 +53,7 @@
       this.menuLevelDots = document.getElementById('menu-level-dots');
       this.pausedLevelSummary = document.getElementById('paused-level-summary');
       this.levelCompleteSummary = document.getElementById('level-complete-summary');
+      this.gameOverHeading = document.getElementById('game-over-heading');
       this.gameOverSummary = document.getElementById('game-over-summary');
 
       // Overlay action buttons
@@ -107,6 +108,7 @@
         waterLevel,
         gravityDirection,
         soundEnabled,
+        gameOverReason,
       } = snapshot;
 
       if (this.appShell) {
@@ -186,7 +188,14 @@
       this._updateMenuLevelDots(level);
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
       this.levelCompleteSummary.textContent = `Terrace ${level} (${levelConfig.name}) stabilized.`;
-      this.gameOverSummary.textContent = `Terrace ${level} (${levelConfig.name}) channels gave way.`;
+      if (this.gameOverHeading) {
+        this.gameOverHeading.textContent = gameOverReason
+          ? 'Sentry Alert!'
+          : 'Monsoon Overflow';
+      }
+      this.gameOverSummary.textContent =
+        gameOverReason ||
+        `Terrace ${level} (${levelConfig.name}) channels gave way.`;
 
       if (this.btnNextLevel) {
         this.btnNextLevel.textContent =

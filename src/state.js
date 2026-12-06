@@ -19,6 +19,7 @@
       this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
       this._soundEnabled = true;
       this._detection = this._createEmptyDetection();
+      this._gameOverReason = '';
 
       this._listeners = new Set();
       this._validStates = new Set(Object.values(GAME_STATES));
@@ -77,6 +78,7 @@
         gravityDirection: this._gravityDirection,
         soundEnabled: this._soundEnabled,
         detection: this._detection,
+        gameOverReason: this._gameOverReason,
       };
     }
 
@@ -246,8 +248,9 @@
       }
     }
 
-    triggerGameOver() {
+    triggerGameOver(reason = '') {
       if (this._state === HillsidePaddy.GAME_STATES.PLAYING) {
+        this._gameOverReason = reason;
         this.setState(HillsidePaddy.GAME_STATES.GAME_OVER);
       }
     }
@@ -289,6 +292,7 @@
       this._waterLevel = 0;
       this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
       this._detection = this._createEmptyDetection();
+      this._gameOverReason = '';
     }
 
     _emit(previousState) {
