@@ -880,11 +880,12 @@
       }
     }
 
-    handlePointerDown(logicalX, logicalY) {
+    handlePointerDown(logicalX, logicalY, touchPadding = 0) {
+      const pad = Math.max(0, Number(touchPadding) || 0);
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
         if (
-          this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 14
+          this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 14 + pad
         ) {
           this.selectedPrismId = prism.id;
           this._syncSelectionFlags();
@@ -903,7 +904,7 @@
 
       for (let i = 0; i < this.sluiceGates.length; i += 1) {
         const gate = this.sluiceGates[i];
-        if (this._dist(logicalX, logicalY, gate.x, gate.y) <= 30) {
+        if (this._dist(logicalX, logicalY, gate.x, gate.y) <= 30 + pad) {
           return this._rotateSluiceGate(gate);
         }
       }

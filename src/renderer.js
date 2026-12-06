@@ -24,7 +24,12 @@
       this._elapsed = 0;
       this._rainDrops = this._createRainDrops(64);
       this._resizeObserver = null;
+      this._onResizeCallback = null;
       this._onWindowResize = () => this.resize();
+    }
+
+    setOnResize(callback) {
+      this._onResizeCallback = typeof callback === 'function' ? callback : null;
     }
 
     init() {
@@ -34,6 +39,7 @@
         this._resizeObserver.observe(this.container);
       }
       global.addEventListener('resize', this._onWindowResize);
+      global.addEventListener('orientationchange', this._onWindowResize);
     }
 
     destroy() {
@@ -42,6 +48,7 @@
         this._resizeObserver = null;
       }
       global.removeEventListener('resize', this._onWindowResize);
+      global.removeEventListener('orientationchange', this._onWindowResize);
     }
 
     /**
@@ -67,6 +74,10 @@
 
       this.canvas.width = Math.floor(width * dpr);
       this.canvas.height = Math.floor(height * dpr);
+
+      if (this._onResizeCallback) {
+        this._onResizeCallback();
+      }
     }
 
     /**
@@ -1848,9 +1859,10 @@
 
     _drawRain(ctx, w, h, levelConfig, board) {
       const intensity = levelConfig ? levelConfig.rainIntensity : 0.35;
+      const mobileFactor = w < 720 ? 0.68 : 1;
       const activeDrops = Math.max(
-        18,
-        Math.floor(this._rainDrops.length * (0.4 + intensity * 0.6))
+        14,
+        Math.floor(this._rainDrops.length * (0.4 + intensity * 0.6) * mobileFactor)
       );
       const gVec = board && board.gravityVec ? board.gravityVec : { x: 0, y: 1 };
 

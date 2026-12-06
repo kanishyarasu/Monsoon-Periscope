@@ -29,11 +29,18 @@
       this._loadedRunId = -1;
       this._keysDown = new Set();
       this._needsRender = true;
+      this._activeTouchPointerId = null;
 
       this._tick = (timestamp) => this._loop(timestamp);
       this._onPointerMove = (event) => this._handlePointerMove(event);
       this._onPointerDown = (event) => this._handlePointerDown(event);
+      this._onPointerUp = (event) => this._handlePointerUp(event);
       this._onPointerLeave = () => this._handlePointerLeave();
+      this._onTouchMoveGuard = (event) => {
+        if (event.cancelable) {
+          event.preventDefault();
+        }
+      };
       this._onKeyDown = (event) => this._handleKeyDown(event);
       this._onKeyUp = (event) => this._handleKeyUp(event);
       this._onBlur = () => this._clearMovementKeys();
@@ -58,6 +65,9 @@
      * Initializes modules, loads the active level board, and starts the render loop.
      */
     start() {
+      this.renderer.setOnResize(() => {
+        this._needsRender = true;
+      });
       this.renderer.init();
       this.ui.init();
 
@@ -74,7 +84,12 @@
 
       this.canvas.addEventListener('pointermove', this._onPointerMove);
       this.canvas.addEventListener('pointerdown', this._onPointerDown);
+      this.canvas.addEventListener('pointerup', this._onPointerUp);
+      this.canvas.addEventListener('pointercancel', this._onPointerUp);
       this.canvas.addEventListener('pointerleave', this._onPointerLeave);
+      this.canvas.addEventListener('touchmove', this._onTouchMoveGuard, {
+        passive: false,
+      });
       global.addEventListener('keydown', this._onKeyDown);
       global.addEventListener('keyup', this._onKeyUp);
       global.addEventListener('blur', this._onBlur);
@@ -101,7 +116,10 @@
       }
       this.canvas.removeEventListener('pointermove', this._onPointerMove);
       this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+      this.canvas.removeEventListener('pointerup', this._onPointerUp);
+      this.canvas.removeEventListener('pointercancel', this._onPointerUp);
       this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
+      this.canvas.removeEventListener('touchmove', this._onTouchMoveGuard);
       global.removeEventListener('keydown', this._onKeyDown);
       global.removeEventListener('keyup', this._onKeyUp);
       global.removeEventListener('blur', this._onBlur);
@@ -142,6 +160,7 @@
       this._needsRender = true;
 
       if (snapshot.state !== GAME_STATES.PLAYING) {
+        this._activeTouchPointerId = null;
         this.board.clearHover();
         this._clearMovementKeys();
         this.canvas.style.cursor = 'default';
@@ -167,7 +186,26 @@
       if (!this._isInteractiveState()) {
         return;
       }
-      if (event.pointerType === 'touch') {
+      if (event.pointerType !== 'mouse') {
+        if (this._activeTouchPointerId !== event.pointerId) {
+          return;
+        }
+        const dragPoint = this.renderer.screenToLogical(
+          event.clientX,
+          event.clientY
+        );
+        if (
+          HillsidePaddy.CollisionSystem &&
+          this.board.player &&
+          HillsidePaddy.CollisionSystem.isPointWalkable(
+            this.board,
+            dragPoint.x,
+            dragPoint.y,
+            this.board.player.radius
+          )
+        ) {
+          this.board.setPlayerMoveTarget(dragPoint.x, dragPoint.y);
+        }
         return;
       }
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
@@ -196,8 +234,10 @@
 
       this.sound.unlock();
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
-      const result = this.board.handlePointerDown(point.x, point.y);
+      const touchPad = event.pointerType !== 'mouse' ? 10 : 0;
+      const result = this.board.handlePointerDown(point.x, point.y, touchPad);
       if (result && result.rotated) {
+        this._activeTouchPointerId = null;
         if (result.sluiceId) {
           this.sound.playSplash();
         } else {
@@ -207,8 +247,17 @@
           this.sound.playPeriscopeActivate();
         }
         this._recordPlayerAction();
+      } else if (result && result.moved && event.pointerType !== 'mouse') {
+        this._activeTouchPointerId = event.pointerId;
       } else if (result && result.invalidMove) {
+        this._activeTouchPointerId = null;
         this.sound.playBlockedBump();
+      }
+    }
+
+    _handlePointerUp(event) {
+      if (this._activeTouchPointerId === event.pointerId) {
+        this._activeTouchPointerId = null;
       }
     }
 
