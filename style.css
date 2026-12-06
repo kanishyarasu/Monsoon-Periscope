@@ -171,6 +171,13 @@ body {
   gap: 8px;
 }
 
+.hud-completion-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--paddy-highlight);
+  letter-spacing: 0.03em;
+}
+
 .level-track {
   display: flex;
   align-items: center;
@@ -203,6 +210,10 @@ body {
   background: var(--paddy-highlight);
   border-color: var(--cream-soft);
   box-shadow: 0 0 8px rgba(140, 194, 117, 0.45);
+}
+
+.level-step.is-locked {
+  opacity: 0.45;
 }
 
 /* Center Metrics */
@@ -568,6 +579,50 @@ body {
   border: 1px solid var(--border-earth);
   box-shadow: var(--shadow-soft);
   text-align: center;
+  animation: overlayCardEnter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes overlayCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.completion-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.completion-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 240, 225, 0.055);
+  border: 1px solid var(--border-cream);
+}
+
+.completion-stat-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cream-dim);
+}
+
+.completion-stat-value {
+  font-size: 1.08rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--paddy-highlight);
 }
 
 .menu-card {
@@ -636,26 +691,49 @@ body {
 }
 
 .level-dot {
-  width: 24px;
-  height: 24px;
+  appearance: none;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
   color: var(--cream-muted);
   background: rgba(62, 123, 71, 0.24);
   border: 1px solid rgba(140, 194, 117, 0.36);
+  cursor: pointer;
   transition:
+    transform var(--ease-ui),
     background-color var(--ease-ui),
     border-color var(--ease-ui),
     color var(--ease-ui);
+}
+
+.level-dot:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--cream-soft);
+}
+
+.level-dot.is-completed {
+  color: var(--water-mist);
+  background: rgba(59, 142, 165, 0.38);
+  border-color: var(--water-bright);
 }
 
 .level-dot.is-active {
   color: var(--earth-dark);
   background: var(--paddy-highlight);
   border-color: var(--cream-soft);
+}
+
+.level-dot.is-locked,
+.level-dot:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  background: rgba(90, 64, 42, 0.22);
+  border-color: rgba(181, 141, 99, 0.22);
 }
 
 /* ==========================================================================

@@ -2,26 +2,34 @@
   'use strict';
 
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
+  const PROGRESS_STORAGE_KEY = 'hillside_paddy_sluices_progress_v1';
 
   /**
-   * Manages canonical game states, 9-level progression, and HUD telemetry state.
+   * Manages canonical game states, 9-level progression, localStorage persistence, and HUD telemetry.
    */
   class GameStateManager {
     constructor() {
       const { GAME_STATES, GRAVITY_DIRECTIONS } = HillsidePaddy;
 
+      const saved = this._loadProgress();
+
       this._state = GAME_STATES.MENU;
+      this._highestUnlockedLevel = saved.highestUnlockedLevel;
+      this._completedLevels = new Set(saved.completedLevels);
+      this._bestScores = saved.bestScores;
       this._currentLevel = 1;
       this._runId = 0;
       this._score = 0;
       this._moves = 0;
       this._waterLevel = 0;
+      this._elapsedSeconds = 0;
       this._gravityDirection = GRAVITY_DIRECTIONS.DOWN;
       this._gravityShiftCount = 0;
       this._soundEnabled = true;
       this._detection = this._createEmptyDetection();
       this._player = this._createEmptyPlayerState();
       this._gameOverReason = '';
+      this._lastCompletion = null;
 
       this._listeners = new Set();
       this._validStates = new Set(Object.values(GAME_STATES));
@@ -85,9 +93,13 @@
         runId: this._runId,
         level: this._currentLevel,
         levelConfig: this.levelConfig,
+        highestUnlockedLevel: this._highestUnlockedLevel,
+        completedLevels: Array.from(this._completedLevels).sort((a, b) => a - b),
+        completedCount: this._completedLevels.size,
         score: this._score,
         moves: this._moves,
         waterLevel: this._waterLevel,
+        elapsedSeconds: this._elapsedSeconds,
         gravityDirection: this._gravityDirection,
         gravityShiftCount: this._gravityShiftCount,
         actionsUntilGravityShift,
@@ -99,6 +111,7 @@
         detection: this._detection,
         player: this._player,
         gameOverReason: this._gameOverReason,
+        lastCompletion: this._lastCompletion,
       };
     }
 
@@ -283,10 +296,59 @@
       }
     }
 
-    completeLevel() {
+    selectUnlockedLevel(levelNumber) {
+      const clamped = Math.max(
+        1,
+        Math.min(this._highestUnlockedLevel, Math.floor(levelNumber))
+      );
+      this.setLevel(clamped);
+    }
+
+    advanceElapsedTime(dtSeconds) {
       if (this._state === HillsidePaddy.GAME_STATES.PLAYING) {
-        this.setState(HillsidePaddy.GAME_STATES.LEVEL_COMPLETE);
+        this._elapsedSeconds += Math.max(0, dtSeconds);
       }
+    }
+
+    completeLevel(waterLevel = this._waterLevel) {
+      if (this._state !== HillsidePaddy.GAME_STATES.PLAYING) {
+        return;
+      }
+
+      const levelBonus = this._currentLevel * 100;
+      const efficiencyBonus = Math.max(0, 450 - this._moves * 15);
+      const waterBonus = Math.max(0, Math.round((100 - waterLevel) * 6));
+      const scoreEarned = 800 + levelBonus + efficiencyBonus + waterBonus;
+
+      this._score += scoreEarned;
+      this._completedLevels.add(this._currentLevel);
+
+      const prevBest = this._bestScores[this._currentLevel] || 0;
+      if (scoreEarned > prevBest) {
+        this._bestScores[this._currentLevel] = scoreEarned;
+      }
+
+      const newlyUnlockedLevel = Math.min(
+        HillsidePaddy.TOTAL_LEVELS,
+        this._currentLevel + 1
+      );
+      if (newlyUnlockedLevel > this._highestUnlockedLevel) {
+        this._highestUnlockedLevel = newlyUnlockedLevel;
+      }
+
+      this._lastCompletion = {
+        level: this._currentLevel,
+        levelName: this.levelConfig.name,
+        scoreEarned,
+        totalScore: this._score,
+        moves: this._moves,
+        timeSeconds: this._elapsedSeconds,
+        unlockedLevel: this._highestUnlockedLevel,
+        allCompleted: this._completedLevels.size >= HillsidePaddy.TOTAL_LEVELS,
+      };
+
+      this._saveProgress();
+      this.setState(HillsidePaddy.GAME_STATES.LEVEL_COMPLETE);
     }
 
     /**
@@ -368,14 +430,77 @@
       };
     }
 
+    _loadProgress() {
+      const fallback = {
+        highestUnlockedLevel: 1,
+        completedLevels: [],
+        bestScores: {},
+      };
+      try {
+        if (!global.localStorage) {
+          return fallback;
+        }
+        const raw = global.localStorage.getItem(PROGRESS_STORAGE_KEY);
+        if (!raw) {
+          return fallback;
+        }
+        const parsed = JSON.parse(raw);
+        const highest = Math.max(
+          1,
+          Math.min(
+            HillsidePaddy.TOTAL_LEVELS,
+            Number(parsed.highestUnlockedLevel) || 1
+          )
+        );
+        const completed = Array.isArray(parsed.completedLevels)
+          ? parsed.completedLevels
+              .map((n) => Number(n))
+              .filter(
+                (n) =>
+                  Number.isInteger(n) &&
+                  n >= 1 &&
+                  n <= HillsidePaddy.TOTAL_LEVELS
+              )
+          : [];
+        return {
+          highestUnlockedLevel: highest,
+          completedLevels: completed,
+          bestScores:
+            parsed.bestScores && typeof parsed.bestScores === 'object'
+              ? parsed.bestScores
+              : {},
+        };
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    _saveProgress() {
+      try {
+        if (!global.localStorage) {
+          return;
+        }
+        const payload = {
+          highestUnlockedLevel: this._highestUnlockedLevel,
+          completedLevels: Array.from(this._completedLevels).sort((a, b) => a - b),
+          bestScores: this._bestScores,
+        };
+        global.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_) {
+        // Ignore storage errors in restricted environments
+      }
+    }
+
     _resetLevelMetrics() {
       this._moves = 0;
       this._waterLevel = 0;
+      this._elapsedSeconds = 0;
       this._gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
       this._gravityShiftCount = 0;
       this._detection = this._createEmptyDetection();
       this._player = this._createEmptyPlayerState();
       this._gameOverReason = '';
+      this._lastCompletion = null;
     }
 
     _emit(previousState) {

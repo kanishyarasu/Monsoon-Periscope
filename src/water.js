@@ -70,6 +70,10 @@
       const gVec =
         HillsidePaddy.GRAVITY_VECTORS[board.gravityDirection] || { x: 0, y: 1 };
       const rainIntensity = levelConfig ? levelConfig.rainIntensity : 0.35;
+      const waterRateMultiplier =
+        levelConfig && typeof levelConfig.waterRateMultiplier === 'number'
+          ? levelConfig.waterRateMultiplier
+          : 1.0;
 
       // Ease sluice gate rotation animations
       const gates = board.sluiceGates || [];
@@ -131,7 +135,7 @@
             ch.fill = Math.max(0.22, ch.fill - dtSeconds * 0.22);
           } else {
             // Misaligned sluice backs up monsoon runoff
-            const backupRate = 0.1 + rainIntensity * 0.085;
+            const backupRate = (0.095 + rainIntensity * 0.08) * waterRateMultiplier;
             ch.fill = Math.min(1, ch.fill + dtSeconds * backupRate);
           }
 
@@ -167,8 +171,9 @@
       if (gameState === GAME_STATES.PLAYING) {
         const totalGates = Math.max(1, gates.length);
         const misalignedRatio = (totalGates - alignedCount) / totalGates;
-        const baseRise = 0.45 + rainIntensity * 0.55;
-        const backupRise = misalignedRatio * (2.5 + rainIntensity * 1.35);
+        const baseRise = (0.4 + rainIntensity * 0.5) * waterRateMultiplier;
+        const backupRise =
+          misalignedRatio * (2.3 + rainIntensity * 1.25) * waterRateMultiplier;
 
         board.waterLevel = Math.min(
           100,

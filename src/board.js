@@ -8,7 +8,7 @@
   /**
    * Builds and updates the 2D hillside paddy game board entities in 1280x720 logical space.
    * Coordinates player movement, smooth sentry patrolling & turning, collision detection,
-   * prism rotation, and periscope vision raycasting.
+   * prism rotation, periscope vision raycasting, water overflow, and exit objectives.
    */
   class GameBoard {
     constructor() {
@@ -23,7 +23,14 @@
       this.sentries = [];
       this.movableObjects = [];
       this.player = null;
+      this.startPoint = null;
+      this.exitPoint = null;
+      this.objective = null;
       this._levelConfig = null;
+
+      this.traversedCorridorIds = new Set();
+      this.objectiveSatisfied = false;
+      this.levelCompleteFx = null;
 
       this.waterLevel = 12;
       this.waterSplashes = [];
@@ -73,6 +80,13 @@
       this.sentries = layout.sentries;
       this.movableObjects = layout.movableObjects;
       this.player = layout.player;
+      this.startPoint = layout.startPoint;
+      this.exitPoint = layout.exitPoint;
+      this.objective = levelConfig ? levelConfig.objective || null : null;
+
+      this.traversedCorridorIds = new Set();
+      this.objectiveSatisfied = false;
+      this.levelCompleteFx = null;
 
       this.gravityDirection = HillsidePaddy.GRAVITY_DIRECTIONS.DOWN;
       this.gravityShiftCount = 0;
@@ -95,12 +109,9 @@
         HillsidePaddy.WaterSystem.initBoard(this);
       }
       this.recomputeVision(true);
+      this._evaluateObjectives();
     }
 
-    /**
-     * Returns the latest vision detection summary for GameStateManager.
-     * @returns {object | null}
-     */
     getDetectionSummary() {
       return this.visionSummary;
     }
@@ -146,9 +157,6 @@
       return this._rotatePrism(prism);
     }
 
-    /**
-     * Sets continuous directional movement vector from keyboard controls.
-     */
     setPlayerInput(vx, vy) {
       if (!this.player) {
         return;
@@ -160,9 +168,6 @@
       }
     }
 
-    /**
-     * Updates the pre-shift warning indicator state.
-     */
     setGravityWarning(isWarning, nextDirection) {
       this.gravityWarning = Boolean(isWarning);
       if (nextDirection) {
@@ -170,12 +175,6 @@
       }
     }
 
-    /**
-     * Triggers a 90-degree clockwise gravity shift with smooth visual and physics transitions.
-     * @param {string} nextDirection
-     * @param {number} shiftCount
-     * @param {string} upcomingDirection
-     */
     applyGravityShift(nextDirection, shiftCount, upcomingDirection) {
       this.gravityDirection = nextDirection;
       this.gravityShiftCount = shiftCount;
@@ -202,9 +201,6 @@
       }
     }
 
-    /**
-     * Sets a target point on the board for click/tap-to-move.
-     */
     setPlayerMoveTarget(x, y) {
       if (!this.player) {
         return;
@@ -212,10 +208,6 @@
       this.player.targetPos = { x, y };
     }
 
-    /**
-     * Recomputes periscope vision rays and corridor detection immediately.
-     * @param {boolean} snapVisuals
-     */
     recomputeVision(snapVisuals = false) {
       if (!HillsidePaddy.VisionSystem) {
         return;
@@ -269,10 +261,10 @@
     }
 
     /**
-     * Advances board animations, sentry patrols, player movement, vision, and collision checks.
+     * Advances board animations, sentry patrols, player movement, vision, water, and completion.
      * @param {number} dtSeconds
      * @param {string} gameState
-     * @returns {{detected: boolean, blockedBump: boolean, reason: string}}
+     * @returns {object}
      */
     update(dtSeconds, gameState) {
       const { GAME_STATES } = HillsidePaddy;
@@ -280,19 +272,28 @@
       if (this.detectionAlert) {
         this.detectionAlert.timer += dtSeconds;
       }
+      if (this.levelCompleteFx) {
+        this.levelCompleteFx.timer += dtSeconds;
+      }
 
       if (
         gameState === GAME_STATES.PAUSED ||
         gameState === GAME_STATES.GAME_OVER ||
         gameState === GAME_STATES.LEVEL_COMPLETE
       ) {
-        return { detected: false, blockedBump: false, reason: '' };
+        return {
+          detected: false,
+          overflowCritical: false,
+          levelCompleted: false,
+          blockedBump: false,
+          playerMoved: { movedDist: 0, zoneId: null, zoneLabel: '' },
+          reason: '',
+        };
       }
 
       this.ambientTime += dtSeconds;
       this.flowOffset = (this.flowOffset + dtSeconds * 68) % 1000;
 
-      // Smoothly rotate continuous gravity angle & vector
       const gravAngleDiff = this.targetGravityAngle - this.gravityAngle;
       if (Math.abs(gravAngleDiff) > 0.001) {
         this.gravityAngle += gravAngleDiff * Math.min(1, dtSeconds * 9.5);
@@ -306,7 +307,6 @@
         this.gravityShiftTimer = Math.max(0, this.gravityShiftTimer - dtSeconds);
       }
 
-      // Smoothly ease prism stalk clockwise rotations
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
         const diff = prism.targetAngle - prism.angle;
@@ -317,7 +317,6 @@
         }
       }
 
-      // Smoothly ease periscope aim angles
       for (let i = 0; i < this.periscopes.length; i += 1) {
         const scope = this.periscopes[i];
         const aimDiff = scope.targetAimAngle - scope.aimAngle;
@@ -328,7 +327,6 @@
         }
       }
 
-      // Smoothly animate corridor reveal / detection highlight transitions
       for (let i = 0; i < this.corridors.length; i += 1) {
         const corridor = this.corridors[i];
         const target = corridor.detected ? 1 : 0;
@@ -340,7 +338,6 @@
         }
       }
 
-      // Advance and prune visual feedback ripples & invalid move markers
       for (let i = this.rotationEffects.length - 1; i >= 0; i -= 1) {
         const fx = this.rotationEffects[i];
         fx.progress += dtSeconds / fx.duration;
@@ -357,7 +354,6 @@
         }
       }
 
-      // Update sentry patrols and smooth endpoint turning animations
       this._updateSentries(dtSeconds);
 
       let playerMoveResult = {
@@ -372,10 +368,10 @@
         this._updateMovableObjects(dtSeconds);
         if (this.player) {
           playerMoveResult = this._updatePlayer(dtSeconds);
+          this._recordTraversedCorridors();
         }
       }
 
-      // Update water runoff, sluice alignment, and overflow detection
       let waterOutcome = { overflowCritical: false, newlyOverflowed: false };
       if (HillsidePaddy.WaterSystem) {
         waterOutcome = HillsidePaddy.WaterSystem.update(
@@ -390,14 +386,15 @@
         return {
           detected: false,
           overflowCritical: true,
+          levelCompleted: false,
           blockedBump: playerMoveResult.blockedBump,
           playerMoved: playerMoveResult,
           reason: 'Monsoon runoff reached critical overflow limit (100%).',
         };
       }
 
-      // Recompute vision continuously so patrolling sentries dynamically block/unblock rays
       this.recomputeVision(false);
+      this._evaluateObjectives();
 
       if (
         gameState === GAME_STATES.PLAYING &&
@@ -421,13 +418,119 @@
         }
       }
 
+      // Check level completion only if safe from sentries and overflow, and objectives satisfied
+      let levelCompleted = false;
+      if (
+        gameState === GAME_STATES.PLAYING &&
+        !detectionResult.detected &&
+        this.waterLevel < 100 &&
+        this.player &&
+        this.exitPoint
+      ) {
+        const distToExit = this._dist(
+          this.player.x,
+          this.player.y,
+          this.exitPoint.x,
+          this.exitPoint.y
+        );
+        const exitThreshold =
+          (this.player.radius || 13) + (this.exitPoint.radius || 22) - 2;
+        if (distToExit <= exitThreshold && this.objectiveSatisfied) {
+          levelCompleted = true;
+          this.levelCompleteFx = {
+            x: this.exitPoint.x,
+            y: this.exitPoint.y,
+            timer: 0,
+          };
+          this.rotationEffects.push({
+            x: this.exitPoint.x,
+            y: this.exitPoint.y,
+            progress: 0,
+            duration: 0.9,
+            label: 'TERRACE CLEARED!',
+            color: '#8cf0ae',
+          });
+        }
+      }
+
       return {
         detected: detectionResult.detected,
         overflowCritical: false,
+        levelCompleted,
         blockedBump: playerMoveResult.blockedBump,
         playerMoved: playerMoveResult,
         reason: detectionResult.reason,
       };
+    }
+
+    _recordTraversedCorridors() {
+      if (!this.player || !HillsidePaddy.CollisionSystem) {
+        return;
+      }
+
+      for (let i = 0; i < this.corridors.length; i += 1) {
+        const c = this.corridors[i];
+        if (c.type === 'blocked' || c.floodBlocked) {
+          continue;
+        }
+        const isUnlocked =
+          (c.type === 'safe' && (c.revealed || c.detected)) ||
+          (c.type === 'hidden' && (c.detected || (c.revealAlpha || 0) >= 0.45));
+        if (!isUnlocked || !c.points || c.points.length < 2) {
+          continue;
+        }
+
+        const halfWidth = (c.width || 26) * 0.5 + 12;
+        for (let p = 0; p < c.points.length - 1; p += 1) {
+          const d = HillsidePaddy.CollisionSystem._distancePointToSegment(
+            this.player.x,
+            this.player.y,
+            c.points[p].x,
+            c.points[p].y,
+            c.points[p + 1].x,
+            c.points[p + 1].y
+          );
+          if (d <= halfWidth) {
+            this.traversedCorridorIds.add(c.id);
+            break;
+          }
+        }
+      }
+    }
+
+    _evaluateObjectives() {
+      if (
+        !this.objective ||
+        !Array.isArray(this.objective.requiredCorridorGroups) ||
+        this.objective.requiredCorridorGroups.length === 0
+      ) {
+        this.objectiveSatisfied = true;
+        return;
+      }
+
+      const groups = this.objective.requiredCorridorGroups;
+      let satisfied = false;
+
+      for (let g = 0; g < groups.length; g += 1) {
+        const group = groups[g];
+        let allMet = true;
+        for (let i = 0; i < group.length; i += 1) {
+          const cId = group[i];
+          const corridor = this.corridors.find((c) => c.id === cId);
+          const isRevealed =
+            corridor && (corridor.revealed || corridor.detected);
+          if (!isRevealed || !this.traversedCorridorIds.has(cId)) {
+            allMet = false;
+            break;
+          }
+        }
+        if (allMet) {
+          satisfied = true;
+          break;
+        }
+      }
+
+      this.objectiveSatisfied = satisfied;
     }
 
     _updateSentries(dtSeconds) {
@@ -493,8 +596,6 @@
       const vec =
         HillsidePaddy.GRAVITY_VECTORS[this.gravityDirection] || { x: 0, y: 1 };
       const isShifting = this.gravityShiftTimer > 0;
-
-      // During a gravity shift surge, crates glide smoothly; afterward a gentle settling drift prevents floating
       const tNorm = isShifting
         ? this.gravityShiftTimer / this.gravityShiftDuration
         : 0;
@@ -567,7 +668,6 @@
         }
       }
 
-      // Gravity surge gently nudges the player during a gravity shift without trapping
       const surgeScale =
         this.gravityShiftTimer > 0
           ? 64 * (this.gravityShiftTimer / this.gravityShiftDuration)
@@ -578,7 +678,6 @@
         return { movedDist: 0, blockedBump: false, zoneId: null, zoneLabel: '' };
       }
 
-      // Moving with gravity is slightly faster; moving against gravity has gentle resistance
       let speedMultiplier = 1;
       if (hasManualInput) {
         const dot = moveDx * gVec.x + moveDy * gVec.y;
@@ -664,12 +763,6 @@
       };
     }
 
-    /**
-     * Updates hover state for prism stalks.
-     * @param {number} logicalX
-     * @param {number} logicalY
-     * @returns {boolean} true if pointer is over a rotatable prism stalk
-     */
     handlePointerMove(logicalX, logicalY) {
       let hoveringInteractive = false;
 
@@ -704,12 +797,6 @@
       }
     }
 
-    /**
-     * Handles click/tap on prism stalks, sluice gates, or walkable terrain.
-     * @param {number} logicalX
-     * @param {number} logicalY
-     * @returns {{rotated: boolean, moved: boolean, prismId: string | null, periscopeId: string | null, sluiceId: string | null} | null}
-     */
     handlePointerDown(logicalX, logicalY) {
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
@@ -722,6 +809,7 @@
           return {
             rotated: res.rotated,
             moved: false,
+            invalidMove: false,
             prismId: res.prismId,
             periscopeId: res.periscopeId,
             sluiceId: null,
@@ -736,7 +824,6 @@
         }
       }
 
-      // Otherwise set click/tap destination if inside a walkable terrace/corridor
       if (this.player && HillsidePaddy.CollisionSystem) {
         if (
           HillsidePaddy.CollisionSystem.isPointWalkable(
@@ -757,7 +844,6 @@
           };
         }
 
-        // Clear visual feedback for invalid click/tap destination
         const reason = HillsidePaddy.CollisionSystem.diagnoseBlockedPoint(
           this,
           logicalX,
@@ -808,6 +894,7 @@
       return {
         rotated: true,
         moved: false,
+        invalidMove: false,
         prismId: null,
         periscopeId: null,
         sluiceId: gate.id,
@@ -937,492 +1024,16 @@
     }
 
     /**
-     * Generates an orthogonal sightline-aligned hillside terrace board within 1280x720.
-     * Sightline axes: Y = 180, 376, 580 and X = 215, 375, 880, 1060.
+     * Deep-clones the level-specific layout from levels.js and initializes sentry/player spawns.
      */
     _createLayoutForLevel(levelConfig) {
-      const id = levelConfig ? levelConfig.id : 1;
+      const source =
+        levelConfig && levelConfig.layout
+          ? levelConfig.layout
+          : HillsidePaddy.getLevelConfig(1).layout;
 
-      const terraces = [
-        {
-          id: 'terrace-source',
-          label: 'Upper Spring',
-          x: 110,
-          y: 124,
-          width: 330,
-          height: 112,
-          tier: 0,
-        },
-        {
-          id: 'terrace-ridge-east',
-          label: 'East Crest',
-          x: 760,
-          y: 124,
-          width: 390,
-          height: 112,
-          tier: 0,
-        },
-        {
-          id: 'terrace-mid-west',
-          label: 'West Paddy',
-          x: 120,
-          y: 316,
-          width: 360,
-          height: 120,
-          tier: 1,
-        },
-        {
-          id: 'terrace-mid-east',
-          label: 'Sluice Terrace',
-          x: 690,
-          y: 316,
-          width: 450,
-          height: 120,
-          tier: 1,
-        },
-        {
-          id: 'terrace-lower-west',
-          label: 'Valley Basin',
-          x: 150,
-          y: 520,
-          width: 420,
-          height: 124,
-          tier: 2,
-        },
-        {
-          id: 'terrace-lower-east',
-          label: 'Outflow Pool',
-          x: 720,
-          y: 520,
-          width: 410,
-          height: 124,
-          tier: 2,
-        },
-      ];
-
-      if (id >= 4) {
-        terraces.push({
-          id: 'terrace-center-step',
-          label: 'Center Weir',
-          x: 500,
-          y: 196,
-          width: 220,
-          height: 92,
-          tier: 0,
-        });
-      }
-
-      const waterChannels = [
-        {
-          id: 'channel-top-west',
-          sluiceId: 'sluice-1',
-          overflowCorridorId: 'corridor-safe-mid',
-          width: 22,
-          flowSpeed: 1.0,
-          fill: 0.25,
-          overflowing: false,
-          flowSign: 1,
-          gravityAlignment: 1,
-          particles: [],
-          points: [
-            { x: 165, y: 84 },
-            { x: 165, y: 152 },
-            { x: 375, y: 152 },
-            { x: 375, y: 316 },
-          ],
-        },
-        {
-          id: 'channel-top-cross',
-          sluiceId: 'sluice-2',
-          overflowCorridorId: 'corridor-safe-upper',
-          width: 22,
-          flowSpeed: 0.9,
-          fill: 0.25,
-          overflowing: false,
-          flowSign: 1,
-          gravityAlignment: 1,
-          particles: [],
-          points: [
-            { x: 440, y: 152 },
-            { x: 760, y: 152 },
-            { x: 960, y: 152 },
-            { x: 960, y: 316 },
-          ],
-        },
-        {
-          id: 'channel-mid-cascade',
-          sluiceId: 'sluice-3',
-          overflowCorridorId: 'corridor-safe-low',
-          width: 22,
-          flowSpeed: 1.15,
-          fill: 0.25,
-          overflowing: false,
-          flowSign: 1,
-          gravityAlignment: 1,
-          particles: [],
-          points: [
-            { x: 295, y: 436 },
-            { x: 295, y: 580 },
-            { x: 570, y: 580 },
-          ],
-        },
-        {
-          id: 'channel-east-drop',
-          sluiceId: 'sluice-4',
-          overflowCorridorId: 'corridor-safe-east',
-          width: 22,
-          flowSpeed: 1.05,
-          fill: 0.25,
-          overflowing: false,
-          flowSign: 1,
-          gravityAlignment: 1,
-          particles: [],
-          points: [
-            { x: 960, y: 436 },
-            { x: 960, y: 580 },
-            { x: 1110, y: 580 },
-          ],
-        },
-      ];
-
-      // Sluice gates: orientationIndex 0=E, 1=S, 2=W, 3=N; aligned when matching active gravity
-      const sluiceGates = [
-        {
-          id: 'sluice-1',
-          x: 375,
-          y: 276,
-          orientationIndex: 1,
-          angle: Math.PI * 0.5,
-          targetAngle: Math.PI * 0.5,
-          aligned: true,
-          hovered: false,
-        },
-        {
-          id: 'sluice-2',
-          x: 600,
-          y: 152,
-          orientationIndex: 0,
-          angle: 0,
-          targetAngle: 0,
-          aligned: false,
-          hovered: false,
-        },
-        {
-          id: 'sluice-3',
-          x: 295,
-          y: 478,
-          orientationIndex: 1,
-          angle: Math.PI * 0.5,
-          targetAngle: Math.PI * 0.5,
-          aligned: true,
-          hovered: false,
-        },
-        {
-          id: 'sluice-4',
-          x: 960,
-          y: 478,
-          orientationIndex: 2,
-          angle: Math.PI,
-          targetAngle: Math.PI,
-          aligned: false,
-          hovered: false,
-        },
-      ];
-
-      const corridors = [
-        {
-          id: 'corridor-safe-upper',
-          type: 'safe',
-          width: 28,
-          detected: false,
-          revealed: false,
-          revealAlpha: 0,
-          points: [
-            { x: 440, y: 190 },
-            { x: 760, y: 190 },
-          ],
-        },
-        {
-          id: 'corridor-safe-mid',
-          type: 'safe',
-          width: 28,
-          detected: false,
-          revealed: false,
-          revealAlpha: 0,
-          points: [
-            { x: 480, y: 376 },
-            { x: 690, y: 376 },
-          ],
-        },
-        {
-          id: 'corridor-safe-east',
-          type: 'safe',
-          width: 28,
-          detected: false,
-          revealed: false,
-          revealAlpha: 0,
-          points: [
-            { x: 880, y: 436 },
-            { x: 880, y: 520 },
-          ],
-        },
-        {
-          id: 'corridor-safe-low',
-          type: 'safe',
-          width: 28,
-          detected: false,
-          revealed: false,
-          revealAlpha: 0,
-          points: [
-            { x: 570, y: 580 },
-            { x: 720, y: 580 },
-          ],
-        },
-        {
-          id: 'corridor-blocked-west',
-          type: 'blocked',
-          width: 26,
-          detected: false,
-          revealAlpha: 0,
-          points: [
-            { x: 215, y: 236 },
-            { x: 215, y: 316 },
-          ],
-        },
-        {
-          id: 'corridor-blocked-east',
-          type: 'blocked',
-          width: 26,
-          detected: false,
-          revealAlpha: 0,
-          points: [
-            { x: 1060, y: 436 },
-            { x: 1060, y: 520 },
-          ],
-        },
-        {
-          id: 'corridor-hidden-upper',
-          type: 'hidden',
-          width: 26,
-          detected: false,
-          revealAlpha: 0,
-          points: [
-            { x: 880, y: 236 },
-            { x: 880, y: 316 },
-          ],
-        },
-        {
-          id: 'corridor-hidden-west',
-          type: 'hidden',
-          width: 26,
-          detected: false,
-          revealAlpha: 0,
-          points: [
-            { x: 375, y: 436 },
-            { x: 375, y: 520 },
-          ],
-        },
-      ];
-
-      const obstacles = [
-        {
-          id: 'obstacle-west',
-          x: 215,
-          y: 276,
-          radius: 18,
-          corridorId: 'corridor-blocked-west',
-          blockingVision: false,
-        },
-        {
-          id: 'obstacle-east',
-          x: 1060,
-          y: 478,
-          radius: 18,
-          corridorId: 'corridor-blocked-east',
-          blockingVision: false,
-        },
-      ];
-
-      if (id >= 2) {
-        obstacles.push({
-          id: 'obstacle-outflow-rock',
-          x: 1045,
-          y: 580,
-          radius: 16,
-          corridorId: null,
-          blockingVision: false,
-        });
-      }
-
-      const prismStalks = [
-        {
-          id: 'prism-1',
-          index: 1,
-          x: 375,
-          y: 180,
-          orientationIndex: 1,
-          angle: Math.PI * 0.5,
-          targetAngle: Math.PI * 0.5,
-          linkedPeriscopeId: 'periscope-2',
-          radius: 24,
-          hovered: false,
-          selected: false,
-        },
-        {
-          id: 'prism-2',
-          index: 2,
-          x: 880,
-          y: 180,
-          orientationIndex: 3,
-          angle: Math.PI * 1.5,
-          targetAngle: Math.PI * 1.5,
-          linkedPeriscopeId: null,
-          radius: 24,
-          hovered: false,
-          selected: false,
-        },
-        {
-          id: 'prism-3',
-          index: 3,
-          x: 375,
-          y: 376,
-          orientationIndex: 2,
-          angle: Math.PI,
-          targetAngle: Math.PI,
-          linkedPeriscopeId: 'periscope-1',
-          radius: 24,
-          hovered: false,
-          selected: false,
-        },
-        {
-          id: 'prism-4',
-          index: 4,
-          x: 880,
-          y: 580,
-          orientationIndex: 3,
-          angle: Math.PI * 1.5,
-          targetAngle: Math.PI * 1.5,
-          linkedPeriscopeId: null,
-          radius: 24,
-          hovered: false,
-          selected: false,
-        },
-      ];
-
-      if (id >= 5) {
-        prismStalks.push({
-          id: 'prism-5',
-          index: 5,
-          x: 610,
-          y: 255,
-          orientationIndex: 1,
-          angle: Math.PI * 0.5,
-          targetAngle: Math.PI * 0.5,
-          linkedPeriscopeId: null,
-          radius: 22,
-          hovered: false,
-          selected: false,
-        });
-      }
-
-      const periscopes = [
-        {
-          id: 'periscope-1',
-          x: 1060,
-          y: 180,
-          orientationIndex: 2,
-          aimAngle: Math.PI,
-          targetAimAngle: Math.PI,
-          active: false,
-          radius: 24,
-        },
-        {
-          id: 'periscope-2',
-          x: 215,
-          y: 580,
-          orientationIndex: 1,
-          aimAngle: Math.PI * 0.5,
-          targetAimAngle: Math.PI * 0.5,
-          active: false,
-          radius: 24,
-        },
-      ];
-
-      const sentrySpeedScale = 0.16 + Math.min(id, 9) * 0.015;
-      const sentries = [
-        {
-          id: 'sentry-1',
-          path: [
-            { x: 735, y: 376 },
-            { x: 1090, y: 376 },
-          ],
-          progress: 0.25,
-          direction: 1,
-          speed: sentrySpeedScale,
-          x: 820,
-          y: 376,
-          facing: 0,
-          startFacing: 0,
-          targetFacing: 0,
-          turning: false,
-          turnTimer: 0,
-          turnDuration: 0.45,
-          radius: 17,
-          visionRange: 86,
-          visionHalfAngle: 0.48,
-          patrolGuardRadius: 34,
-          blockingVision: false,
-        },
-        {
-          id: 'sentry-2',
-          path: [
-            { x: 170, y: 376 },
-            { x: 310, y: 376 },
-          ],
-          progress: 0.75,
-          direction: -1,
-          speed: sentrySpeedScale * 1.15,
-          x: 275,
-          y: 376,
-          facing: Math.PI,
-          startFacing: Math.PI,
-          targetFacing: Math.PI,
-          turning: false,
-          turnTimer: 0,
-          turnDuration: 0.45,
-          radius: 17,
-          visionRange: 82,
-          visionHalfAngle: 0.48,
-          patrolGuardRadius: 32,
-          blockingVision: false,
-        },
-      ];
-
-      if (id >= 3) {
-        sentries.push({
-          id: 'sentry-3',
-          path: [
-            { x: 475, y: 536 },
-            { x: 475, y: 626 },
-          ],
-          progress: 0.35,
-          direction: 1,
-          speed: sentrySpeedScale * 0.95,
-          x: 475,
-          y: 568,
-          facing: Math.PI * 0.5,
-          startFacing: Math.PI * 0.5,
-          targetFacing: Math.PI * 0.5,
-          turning: false,
-          turnTimer: 0,
-          turnDuration: 0.45,
-          radius: 17,
-          visionRange: 78,
-          visionHalfAngle: 0.48,
-          patrolGuardRadius: 30,
-          blockingVision: false,
-        });
-      }
+      const clone = JSON.parse(JSON.stringify(source));
+      const sentries = clone.sentries || [];
 
       for (let i = 0; i < sentries.length; i += 1) {
         const s = sentries[i];
@@ -1434,43 +1045,10 @@
         s.targetFacing = s.facing;
       }
 
-      const movableObjects = [
-        {
-          id: 'crate-1',
-          x: 145,
-          y: 206,
-          radius: 14,
-          sliding: false,
-        },
-        {
-          id: 'crate-2',
-          x: 815,
-          y: 206,
-          radius: 14,
-          sliding: false,
-        },
-        {
-          id: 'crate-3',
-          x: 775,
-          y: 550,
-          radius: 14,
-          sliding: false,
-        },
-      ];
-
-      if (id >= 2) {
-        movableObjects.push({
-          id: 'crate-4',
-          x: 155,
-          y: 412,
-          radius: 14,
-          sliding: false,
-        });
-      }
-
+      const start = clone.startPoint || { x: 195, y: 188 };
       const player = {
-        x: 215,
-        y: 184,
+        x: start.x,
+        y: start.y,
         radius: 13,
         facing: 0,
         moveSpeed: 215,
@@ -1482,15 +1060,17 @@
       };
 
       return {
-        terraces,
-        waterChannels,
-        sluiceGates,
-        corridors,
-        obstacles,
-        prismStalks,
-        periscopes,
+        terraces: clone.terraces || [],
+        waterChannels: clone.waterChannels || [],
+        sluiceGates: clone.sluiceGates || [],
+        corridors: clone.corridors || [],
+        obstacles: clone.obstacles || [],
+        prismStalks: clone.prismStalks || [],
+        periscopes: clone.periscopes || [],
         sentries,
-        movableObjects,
+        movableObjects: clone.movableObjects || [],
+        startPoint: start,
+        exitPoint: clone.exitPoint || { x: 1075, y: 438, radius: 22, label: 'EXIT' },
         player,
       };
     }

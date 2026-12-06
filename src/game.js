@@ -301,6 +301,7 @@
       this.stateManager.setDetectionState(this.board.getDetectionSummary());
 
       if (state === HillsidePaddy.GAME_STATES.PLAYING) {
+        this.stateManager.advanceElapsedTime(dtSeconds);
         this.stateManager.setHudMetrics({ waterLevel: this.board.waterLevel });
         if (
           outcome &&
@@ -325,6 +326,9 @@
       if (outcome && (outcome.detected || outcome.overflowCritical)) {
         this.sound.playDetectionAlert();
         this.stateManager.triggerGameOver(outcome.reason);
+      } else if (outcome && outcome.levelCompleted) {
+        this.sound.playLevelComplete();
+        this.stateManager.completeLevel(this.board.waterLevel);
       }
     }
 

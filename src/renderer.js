@@ -160,6 +160,7 @@
         this._drawWaterChannels(ctx, board);
         this._drawCorridors(ctx, board);
         this._drawBoardTerraces(ctx, board);
+        this._drawStartAndExitMarkers(ctx, board);
         this._drawSluiceGates(ctx, board);
         this._drawWaterSplashes(ctx, board);
         this._drawObstacles(ctx, board);
@@ -172,8 +173,10 @@
         this._drawPlayer(ctx, board);
         this._drawInvalidMoveEffects(ctx, board);
         this._drawDetectionAlert(ctx, board);
+        this._drawLevelCompleteFx(ctx, board);
         this._drawRotationEffects(ctx, board);
         this._drawGravityWarning(ctx, gameState, board);
+        this._drawObjectiveBanner(ctx, gameState, board);
 
         ctx.restore();
       }
@@ -1455,6 +1458,161 @@
         640,
         boxY + boxH * 0.5
       );
+
+      ctx.restore();
+    }
+
+    _drawStartAndExitMarkers(ctx, board) {
+      if (board.startPoint) {
+        const s = board.startPoint;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.strokeStyle = 'rgba(245, 240, 225, 0.35)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(245, 240, 225, 0.52)';
+        ctx.font = '700 9px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('START', 0, 26);
+        ctx.restore();
+      }
+
+      if (board.exitPoint) {
+        const ex = board.exitPoint;
+        const r = ex.radius || 22;
+        const open = Boolean(board.objectiveSatisfied);
+        const pulse = 0.65 + Math.sin(board.ambientTime * 4) * 0.25;
+
+        ctx.save();
+        ctx.translate(ex.x, ex.y);
+
+        // Outer sanctuary beacon ring
+        ctx.fillStyle = open
+          ? `rgba(116, 232, 155, ${0.18 + pulse * 0.12})`
+          : 'rgba(242, 184, 92, 0.14)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = open
+          ? `rgba(140, 240, 174, ${0.7 + pulse * 0.25})`
+          : 'rgba(242, 184, 92, 0.65)';
+        ctx.lineWidth = open ? 2.8 : 2;
+        if (!open) {
+          ctx.setLineDash([5, 5]);
+        }
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Sanctuary shrine pad
+        ctx.fillStyle = open ? '#2d6b42' : '#5a432b';
+        ctx.strokeStyle = open ? '#b9ffd0' : '#ffd089';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner lotus/diamond emblem
+        ctx.fillStyle = open ? '#d9ffea' : '#ffd089';
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.lineTo(7, 0);
+        ctx.lineTo(0, 8);
+        ctx.lineTo(-7, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Exit label badge
+        ctx.fillStyle = open ? 'rgba(22, 50, 30, 0.9)' : 'rgba(46, 32, 18, 0.9)';
+        ctx.strokeStyle = open ? '#8cf0ae' : '#ffd089';
+        ctx.lineWidth = 1.2;
+        this._roundRect(ctx, -26, r + 6, 52, 16, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = open ? '#c8ffdc' : '#ffd089';
+        ctx.font = '700 9px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(open ? 'EXIT OPEN' : 'LOCKED', 0, r + 14);
+
+        ctx.restore();
+      }
+    }
+
+    _drawLevelCompleteFx(ctx, board) {
+      const fx = board.levelCompleteFx;
+      if (!fx) {
+        return;
+      }
+
+      const t = fx.timer;
+      ctx.save();
+      ctx.translate(fx.x, fx.y);
+
+      for (let ring = 0; ring < 3; ring += 1) {
+        const localT = (t * 0.9 + ring * 0.3) % 1;
+        const alpha = (1 - localT) * 0.85;
+        const radius = 20 + localT * 75;
+        ctx.strokeStyle = `rgba(140, 240, 174, ${alpha})`;
+        ctx.lineWidth = 3 * (1 - localT * 0.5);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    _drawObjectiveBanner(ctx, gameState, board) {
+      if (
+        gameState !== HillsidePaddy.GAME_STATES.PLAYING ||
+        !board.objective ||
+        !board.objective.summary
+      ) {
+        return;
+      }
+
+      const open = Boolean(board.objectiveSatisfied);
+      const statusText = open ? 'Exit Open' : 'Reveal & cross safe path';
+      const label = `${board.objective.summary}`;
+
+      ctx.save();
+      ctx.font = '600 11.5px "Segoe UI", sans-serif';
+      const textWidth = ctx.measureText(label).width;
+      const statusWidth = ctx.measureText(statusText).width;
+      const boxW = Math.min(1160, textWidth + statusWidth + 62);
+      const boxH = 26;
+      const boxX = (1280 - boxW) * 0.5;
+      const boxY = 684;
+
+      ctx.fillStyle = 'rgba(22, 27, 21, 0.84)';
+      ctx.strokeStyle = open
+        ? 'rgba(140, 240, 174, 0.55)'
+        : 'rgba(181, 141, 99, 0.48)';
+      ctx.lineWidth = 1.3;
+      this._roundRect(ctx, boxX, boxY, boxW, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e4dcc6';
+      ctx.fillText(label, boxX + 14, boxY + boxH * 0.5);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = open ? '#8cf0ae' : '#ffd089';
+      ctx.font = '700 11px "Segoe UI", sans-serif';
+      ctx.fillText(statusText, boxX + boxW - 14, boxY + boxH * 0.5);
 
       ctx.restore();
     }

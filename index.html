@@ -34,6 +34,7 @@
           <div class="hud-progression-header">
             <span class="hud-stat-label">Level</span>
             <span id="hud-level-indicator" class="hud-stat-value">1 / 9</span>
+            <span id="hud-completion-badge" class="hud-completion-badge">0/9 Done</span>
           </div>
           <ol id="hud-level-track" class="level-track" aria-label="Levels 1 through 9"></ol>
         </div>
@@ -174,8 +175,8 @@
             </p>
 
             <div class="level-preview-strip" aria-label="Nine Hillside Levels">
-              <span class="level-preview-label">9 Hillside Terraces</span>
-              <div id="menu-level-dots" class="level-dots" aria-hidden="true"></div>
+              <span id="menu-progress-text" class="level-preview-label">9 Hillside Terraces &middot; 0 / 9 Completed</span>
+              <div id="menu-level-dots" class="level-dots" role="group" aria-label="Select Unlocked Level"></div>
             </div>
 
             <div class="overlay-actions">
@@ -208,15 +209,32 @@
         <!-- LEVEL_COMPLETE Screen Overlay -->
         <section id="overlay-level-complete" class="overlay overlay-level-complete"
           aria-labelledby="level-complete-heading" hidden>
-          <div class="overlay-card">
+          <div class="overlay-card completion-card">
             <p class="eyebrow">Harvest Nourished</p>
             <h2 id="level-complete-heading" class="overlay-heading">Terrace Balanced</h2>
             <p id="level-complete-summary" class="overlay-text">
-              All paddy basins sustained through the monsoon squall.
+              Safe corridors guided you cleanly to the terrace sanctuary.
             </p>
+            <div class="completion-stats" aria-label="Level Completion Results">
+              <div class="completion-stat">
+                <span class="completion-stat-label">Score</span>
+                <span id="complete-score" class="completion-stat-value">+0</span>
+              </div>
+              <div class="completion-stat">
+                <span class="completion-stat-label">Actions</span>
+                <span id="complete-actions" class="completion-stat-value">0</span>
+              </div>
+              <div class="completion-stat">
+                <span class="completion-stat-label">Time</span>
+                <span id="complete-time" class="completion-stat-value">0.0s</span>
+              </div>
+            </div>
             <div class="overlay-actions">
               <button id="btn-next-level" class="btn btn-primary" type="button">
-                Next Terrace
+                Next Level
+              </button>
+              <button id="btn-replay-level" class="btn btn-secondary" type="button">
+                Replay
               </button>
               <button id="btn-complete-menu" class="btn btn-secondary" type="button">
                 Main Menu

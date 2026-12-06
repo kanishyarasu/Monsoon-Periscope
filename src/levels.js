@@ -132,6 +132,10 @@
       rainIntensity: 0.26,
       waterRateMultiplier: 0.82,
       description: 'Upper spring feeds three calm terraced basins.',
+      objective: {
+        summary: 'Reveal upper & hidden ridge paths, evade the sentry, and reach the Lower Basin exit.',
+        requiredCorridorGroups: [['c1', 'c2']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Upper Spring', x: 130, y: 128, width: 340, height: 120, tier: 0 },
@@ -174,6 +178,10 @@
       rainIntensity: 0.34,
       waterRateMultiplier: 0.94,
       description: 'Split channels wind beneath old bamboo groves.',
+      objective: {
+        summary: 'Link the Mist Bend drop across all 3 corridors to reach the South Bend exit.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Bamboo Grove', x: 120, y: 124, width: 320, height: 116, tier: 0 },
@@ -228,6 +236,10 @@
       rainIntensity: 0.42,
       waterRateMultiplier: 1.06,
       description: 'Stone spillways balance two neighboring slopes.',
+      objective: {
+        summary: 'Reveal either the West or East spillway route down to the South Basin exit.',
+        requiredCorridorGroups: [['c1', 'c3'], ['c2', 'c4']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'North Weir', x: 340, y: 112, width: 600, height: 104, tier: 0 },
@@ -286,6 +298,10 @@
       rainIntensity: 0.5,
       waterRateMultiplier: 1.16,
       description: 'Lower catch basins fill quickly as winds pick up.',
+      objective: {
+        summary: 'Climb from Reed Pool across the northern crests and descend to the South Gate exit.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3', 'c4', 'c5']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Reed Pool', x: 130, y: 504, width: 340, height: 120, tier: 2 },
@@ -351,6 +367,10 @@
       rainIntensity: 0.58,
       waterRateMultiplier: 1.26,
       description: 'Five narrow steps require rhythmic gate timing.',
+      objective: {
+        summary: 'Reveal the descending lantern steps, avoid the L-patrol, and reach Lower Shrine.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3', 'c4']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Lantern Crest', x: 110, y: 112, width: 220, height: 108, tier: 0 },
@@ -416,6 +436,10 @@
       rainIntensity: 0.66,
       waterRateMultiplier: 1.38,
       description: 'Twin hillside streams converge at mid-slope.',
+      objective: {
+        summary: 'Ascend either the West or East fork up to the Summit Weir exit.',
+        requiredCorridorGroups: [['c1', 'c3', 'c5'], ['c2', 'c4', 'c6']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Fork Basin', x: 240, y: 520, width: 800, height: 112, tier: 2 },
@@ -485,6 +509,10 @@
       rainIntensity: 0.74,
       waterRateMultiplier: 1.5,
       description: 'Wide floodplain paddies demand careful overflow relief.',
+      objective: {
+        summary: 'Bridge the Center Island box-patrol and descend to the Heron Delta exit.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3', 'c4']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'East Head', x: 860, y: 120, width: 290, height: 112, tier: 0 },
@@ -556,6 +584,10 @@
       rainIntensity: 0.84,
       waterRateMultiplier: 1.64,
       description: 'Steep gorge cascades test every wooden sluice.',
+      objective: {
+        summary: 'Balance the 5 gorge sluices and climb from Gorge Base to Gorge Peak exit.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3', 'c4']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Gorge Base', x: 120, y: 518, width: 330, height: 118, tier: 2 },
@@ -630,6 +662,10 @@
       rainIntensity: 0.94,
       waterRateMultiplier: 1.78,
       description: 'The full watershed under peak monsoon skies.',
+      objective: {
+        summary: 'Master the peak tempest and cross the terraced watershed to Grand Sanctum.',
+        requiredCorridorGroups: [['c1', 'c2', 'c3', 'c7'], ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']],
+      },
       layout: {
         terraces: [
           { id: 't1', label: 'Upper Spring', x: 110, y: 124, width: 330, height: 112, tier: 0 },

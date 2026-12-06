@@ -18,6 +18,7 @@
       // HUD progression & metric elements
       this.hudLevelName = document.getElementById('hud-level-name');
       this.hudLevelIndicator = document.getElementById('hud-level-indicator');
+      this.hudCompletionBadge = document.getElementById('hud-completion-badge');
       this.hudLevelTrack = document.getElementById('hud-level-track');
       this.hudScore = document.getElementById('hud-score');
       this.hudActionsCard = document.getElementById('hud-actions-card');
@@ -53,9 +54,14 @@
       };
 
       // Dynamic overlay text
+      this.menuProgressText = document.getElementById('menu-progress-text');
       this.menuLevelDots = document.getElementById('menu-level-dots');
       this.pausedLevelSummary = document.getElementById('paused-level-summary');
+      this.levelCompleteHeading = document.getElementById('level-complete-heading');
       this.levelCompleteSummary = document.getElementById('level-complete-summary');
+      this.completeScore = document.getElementById('complete-score');
+      this.completeActions = document.getElementById('complete-actions');
+      this.completeTime = document.getElementById('complete-time');
       this.gameOverHeading = document.getElementById('game-over-heading');
       this.gameOverSummary = document.getElementById('game-over-summary');
 
@@ -64,6 +70,7 @@
       this.btnResume = document.getElementById('btn-resume');
       this.btnPausedMenu = document.getElementById('btn-paused-menu');
       this.btnNextLevel = document.getElementById('btn-next-level');
+      this.btnReplayLevel = document.getElementById('btn-replay-level');
       this.btnCompleteMenu = document.getElementById('btn-complete-menu');
       this.btnRetry = document.getElementById('btn-retry');
       this.btnGameOverMenu = document.getElementById('btn-gameover-menu');
@@ -112,6 +119,9 @@
         state,
         level,
         levelConfig,
+        highestUnlockedLevel = 1,
+        completedLevels = [],
+        completedCount = 0,
         score,
         moves,
         waterLevel,
@@ -121,6 +131,7 @@
         gravityWarning = false,
         soundEnabled,
         gameOverReason,
+        lastCompletion,
       } = snapshot;
 
       if (this.appShell) {
@@ -130,7 +141,10 @@
       // Sync HUD title & 9-level progression
       this.hudLevelName.textContent = `Terrace ${level} \u00b7 ${levelConfig.name}`;
       this.hudLevelIndicator.textContent = `${level} / ${TOTAL_LEVELS}`;
-      this._updateLevelTrack(level);
+      if (this.hudCompletionBadge) {
+        this.hudCompletionBadge.textContent = `${completedCount}/${TOTAL_LEVELS} Done`;
+      }
+      this._updateLevelTrack(level, highestUnlockedLevel, completedLevels);
 
       // Sync Score, Actions, Water Level
       this.hudScore.textContent = score.toLocaleString();
@@ -229,9 +243,38 @@
         }
       });
 
-      this._updateMenuLevelDots(level);
+      this._updateMenuLevelDots(level, highestUnlockedLevel, completedLevels);
+      if (this.menuProgressText) {
+        this.menuProgressText.textContent = `9 Hillside Terraces \u00b7 ${completedCount} / ${TOTAL_LEVELS} Completed`;
+      }
       this.pausedLevelSummary.textContent = `Level ${level} \u2014 ${levelConfig.name}`;
-      this.levelCompleteSummary.textContent = `Terrace ${level} (${levelConfig.name}) stabilized.`;
+
+      if (this.levelCompleteHeading) {
+        this.levelCompleteHeading.textContent =
+          lastCompletion && lastCompletion.allCompleted && level === TOTAL_LEVELS
+            ? 'Grand Monsoon Mastered!'
+            : `Terrace ${level} Complete`;
+      }
+      this.levelCompleteSummary.textContent =
+        lastCompletion && lastCompletion.allCompleted && level === TOTAL_LEVELS
+          ? `All 9 terraces stabilized! Final score: ${score.toLocaleString()}.`
+          : `Level ${level} (${levelConfig.name}) cleared safely without detection or overflow.`;
+
+      if (this.completeScore) {
+        const earned = lastCompletion ? lastCompletion.scoreEarned : 0;
+        this.completeScore.textContent = `+${earned.toLocaleString()}`;
+      }
+      if (this.completeActions) {
+        this.completeActions.textContent = String(
+          lastCompletion ? lastCompletion.moves : moves
+        );
+      }
+      if (this.completeTime) {
+        this.completeTime.textContent = this._formatDuration(
+          lastCompletion ? lastCompletion.timeSeconds : 0
+        );
+      }
+
       if (this.gameOverHeading) {
         if (!gameOverReason) {
           this.gameOverHeading.textContent = 'Monsoon Overflow';
@@ -250,8 +293,18 @@
 
       if (this.btnNextLevel) {
         this.btnNextLevel.textContent =
-          level < TOTAL_LEVELS ? 'Next Terrace' : 'Play Again';
+          level < TOTAL_LEVELS ? 'Next Level' : 'Play From Level 1';
       }
+    }
+
+    _formatDuration(seconds) {
+      const safe = Math.max(0, Number(seconds) || 0);
+      if (safe < 60) {
+        return `${safe.toFixed(1)}s`;
+      }
+      const mins = Math.floor(safe / 60);
+      const secs = Math.floor(safe % 60);
+      return `${mins}m ${String(secs).padStart(2, '0')}s`;
     }
 
     _buildLevelIndicators() {
@@ -271,34 +324,46 @@
       if (this.menuLevelDots) {
         this.menuLevelDots.innerHTML = '';
         for (let i = 1; i <= total; i += 1) {
-          const dot = document.createElement('span');
+          const dot = document.createElement('button');
+          dot.type = 'button';
           dot.className = 'level-dot';
           dot.dataset.level = String(i);
           dot.textContent = String(i);
+          dot.title = `Level ${i}: ${HillsidePaddy.getLevelConfig(i).name}`;
+          dot.addEventListener('click', () => {
+            this.stateManager.selectUnlockedLevel(i);
+          });
           this.menuLevelDots.appendChild(dot);
         }
       }
     }
 
-    _updateLevelTrack(activeLevel) {
+    _updateLevelTrack(activeLevel, highestUnlockedLevel, completedLevels) {
       if (!this.hudLevelTrack) {
         return;
       }
+      const completedSet = new Set(completedLevels || []);
       const steps = this.hudLevelTrack.querySelectorAll('.level-step');
       steps.forEach((step) => {
         const stepLevel = Number(step.dataset.level);
-        step.classList.toggle('is-completed', stepLevel < activeLevel);
+        step.classList.toggle('is-completed', completedSet.has(stepLevel));
         step.classList.toggle('is-current', stepLevel === activeLevel);
+        step.classList.toggle('is-locked', stepLevel > highestUnlockedLevel);
       });
     }
 
-    _updateMenuLevelDots(activeLevel) {
+    _updateMenuLevelDots(activeLevel, highestUnlockedLevel, completedLevels) {
       if (!this.menuLevelDots) {
         return;
       }
+      const completedSet = new Set(completedLevels || []);
       const dots = this.menuLevelDots.querySelectorAll('.level-dot');
       dots.forEach((dot) => {
         const dotLevel = Number(dot.dataset.level);
+        const locked = dotLevel > highestUnlockedLevel;
+        dot.disabled = locked;
+        dot.classList.toggle('is-locked', locked);
+        dot.classList.toggle('is-completed', completedSet.has(dotLevel));
         dot.classList.toggle('is-active', dotLevel === activeLevel);
       });
     }
@@ -337,6 +402,12 @@
       this.btnNextLevel.addEventListener('click', () => {
         this.stateManager.nextLevel();
       });
+
+      if (this.btnReplayLevel) {
+        this.btnReplayLevel.addEventListener('click', () => {
+          this.stateManager.retryLevel();
+        });
+      }
 
       this.btnCompleteMenu.addEventListener('click', () => {
         this.stateManager.returnToMenu();
