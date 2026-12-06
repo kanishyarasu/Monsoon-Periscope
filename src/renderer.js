@@ -161,9 +161,11 @@
         this._drawCorridors(ctx, board);
         this._drawBoardTerraces(ctx, board);
         this._drawSluiceGates(ctx, board);
+        this._drawPrismPeriscopeLinks(ctx, board);
         this._drawSentries(ctx, board);
         this._drawPeriscopes(ctx, board);
         this._drawPrismStalks(ctx, board);
+        this._drawRotationEffects(ctx, board);
 
         ctx.restore();
       }
@@ -612,15 +614,39 @@
       }
     }
 
+    _drawPrismPeriscopeLinks(ctx, board) {
+      const selected = board.getSelectedPrism();
+      if (!selected || !selected.linkedPeriscopeId) {
+        return;
+      }
+      const scope = board.periscopes.find(
+        (item) => item.id === selected.linkedPeriscopeId
+      );
+      if (!scope) {
+        return;
+      }
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(191, 232, 242, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 8]);
+      ctx.lineDashOffset = -board.ambientTime * 24;
+      ctx.beginPath();
+      ctx.moveTo(selected.x, selected.y);
+      ctx.lineTo(scope.x, scope.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     _drawPeriscopes(ctx, board) {
       for (let i = 0; i < board.periscopes.length; i += 1) {
         const scope = board.periscopes[i];
         const pulse = 0.6 + Math.sin(board.ambientTime * 3 + i) * 0.25;
 
-        // Sight beam toward hidden corridor when active
+        // Reveal scan beam toward linked hidden corridor when aligned
         if (scope.revealProgress > 0.03 && scope.targetPoint) {
           ctx.save();
-          ctx.globalAlpha = scope.revealProgress * 0.42;
+          ctx.globalAlpha = scope.revealProgress * 0.44;
           const beamGrad = ctx.createLinearGradient(
             scope.x,
             scope.y,
@@ -633,7 +659,7 @@
           ctx.lineWidth = 14;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(scope.x, scope.y - 10);
+          ctx.moveTo(scope.x, scope.y);
           ctx.lineTo(scope.targetPoint.x, scope.targetPoint.y);
           ctx.stroke();
           ctx.restore();
@@ -642,13 +668,31 @@
         ctx.save();
         ctx.translate(scope.x, scope.y);
 
-        // Clear interactive halo
-        ctx.strokeStyle = scope.hovered
-          ? '#bfe8f2'
-          : `rgba(107, 192, 214, ${scope.active ? 0.85 : pulse * 0.65})`;
-        ctx.lineWidth = scope.hovered ? 3 : 2;
+        // Directional sight cone rotated to current periscope aimAngle
+        ctx.save();
+        ctx.rotate(scope.aimAngle);
+        const coneGrad = ctx.createLinearGradient(0, 0, 74, 0);
+        coneGrad.addColorStop(
+          0,
+          scope.active ? 'rgba(140, 232, 255, 0.42)' : 'rgba(107, 192, 214, 0.28)'
+        );
+        coneGrad.addColorStop(1, 'rgba(107, 192, 214, 0)');
+        ctx.fillStyle = coneGrad;
         ctx.beginPath();
-        ctx.arc(0, 0, scope.radius + (scope.hovered ? 4 : 2), 0, Math.PI * 2);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(74, -22);
+        ctx.lineTo(74, 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Outer status ring
+        ctx.strokeStyle = scope.active
+          ? '#8ce8ff'
+          : `rgba(107, 192, 214, ${pulse * 0.7})`;
+        ctx.lineWidth = scope.active ? 2.6 : 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, scope.radius + 2, 0, Math.PI * 2);
         ctx.stroke();
 
         // Base plinth
@@ -660,24 +704,26 @@
         ctx.fill();
         ctx.stroke();
 
-        // Rising brass/bamboo periscope mast
-        const lift = 6 + scope.revealProgress * 8;
+        // Rotating brass/bamboo periscope head & lens aligned to aimAngle
+        ctx.rotate(scope.aimAngle);
+
         ctx.fillStyle = '#c9a66b';
         ctx.strokeStyle = '#332316';
         ctx.lineWidth = 1.6;
-        this._roundRect(ctx, -4, -lift - 10, 8, lift + 10, 3);
+        this._roundRect(ctx, -6, -6, 20, 12, 4);
         ctx.fill();
         ctx.stroke();
 
-        // Periscope hood & glowing lens
-        const hoodDir = scope.targetPoint && scope.targetPoint.x < scope.x ? -1 : 1;
-        this._roundRect(ctx, hoodDir > 0 ? -4 : -11, -lift - 14, 15, 9, 3);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = scope.active ? '#8ce8ff' : '#6bc0d6';
+        // Glowing glass lens pointing along aimAngle
+        ctx.fillStyle = scope.active ? '#a8f0ff' : '#6bc0d6';
         ctx.beginPath();
-        ctx.arc(hoodDir * 8, -lift - 9.5, 3, 0, Math.PI * 2);
+        ctx.arc(12, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Center cap
+        ctx.fillStyle = '#3c3128';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();
@@ -685,25 +731,56 @@
     }
 
     _drawPrismStalks(ctx, board) {
+      const cardinalLabels = ['E', 'S', 'W', 'N'];
+
       for (let i = 0; i < board.prismStalks.length; i += 1) {
         const prism = board.prismStalks[i];
-        const pulse = 0.6 + Math.sin(board.ambientTime * 2.6 + i * 1.1) * 0.25;
+        const pulse = 0.65 + Math.sin(board.ambientTime * 3 + i * 1.1) * 0.28;
+        const isSelected = Boolean(prism.selected);
 
         ctx.save();
         ctx.translate(prism.x, prism.y);
 
-        // Interactive focus ring so rotatable objects stand out clearly
-        ctx.strokeStyle = prism.hovered
-          ? '#f5f0e1'
-          : `rgba(245, 240, 225, ${pulse * 0.55})`;
-        ctx.lineWidth = prism.hovered ? 3 : 1.8;
-        ctx.beginPath();
-        ctx.arc(0, 0, prism.radius + (prism.hovered ? 4 : 2), 0, Math.PI * 2);
-        ctx.stroke();
+        // Selected prism highlight: bright golden-cream halo & corner bracket ticks
+        if (isSelected) {
+          ctx.fillStyle = 'rgba(245, 240, 225, 0.14)';
+          ctx.beginPath();
+          ctx.arc(0, 0, prism.radius + 11, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = `rgba(245, 240, 225, ${0.75 + pulse * 0.25})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, prism.radius + 7, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 4 crisp selection ticks
+          const rIn = prism.radius + 10;
+          const rOut = prism.radius + 15;
+          ctx.strokeStyle = '#ffd98a';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          for (let t = 0; t < 4; t += 1) {
+            const a = t * (Math.PI * 0.5) + Math.PI * 0.25;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+            ctx.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+            ctx.stroke();
+          }
+        } else {
+          // Subtle interactive ring for non-selected prisms
+          ctx.strokeStyle = prism.hovered
+            ? '#f5f0e1'
+            : `rgba(245, 240, 225, ${pulse * 0.5})`;
+          ctx.lineWidth = prism.hovered ? 2.8 : 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, prism.radius + (prism.hovered ? 4 : 2), 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         // Stalk base node
-        ctx.fillStyle = '#335938';
-        ctx.strokeStyle = '#8cc275';
+        ctx.fillStyle = isSelected ? '#3e7b47' : '#335938';
+        ctx.strokeStyle = isSelected ? '#f5f0e1' : '#8cc275';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, 15, 0, Math.PI * 2);
@@ -711,22 +788,21 @@
         ctx.stroke();
 
         // Rotatable crystal prism & directional indicator ray
+        ctx.save();
         ctx.rotate(prism.angle);
 
-        // Subtle directional refraction indicator
-        const rayGrad = ctx.createLinearGradient(0, 0, 36, 0);
-        rayGrad.addColorStop(0, 'rgba(191, 232, 242, 0.72)');
+        const rayGrad = ctx.createLinearGradient(0, 0, 38, 0);
+        rayGrad.addColorStop(0, 'rgba(191, 232, 242, 0.85)');
         rayGrad.addColorStop(1, 'rgba(191, 232, 242, 0)');
         ctx.strokeStyle = rayGrad;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 4.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(10, 0);
-        ctx.lineTo(36, 0);
+        ctx.lineTo(38, 0);
         ctx.stroke();
 
-        // Faceted crystal prism triangle/diamond pointing along +X
-        ctx.fillStyle = prism.hovered ? '#d4f5fc' : '#96dce8';
+        ctx.fillStyle = isSelected || prism.hovered ? '#d4f5fc' : '#96dce8';
         ctx.strokeStyle = '#f5f0e1';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -738,11 +814,57 @@
         ctx.fill();
         ctx.stroke();
 
-        // Center bamboo pivot pin
         ctx.fillStyle = '#5a402a';
         ctx.beginPath();
         ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+
+        // Compact badge below selected prism showing index & cardinal orientation
+        if (isSelected) {
+          const dirLabel = cardinalLabels[prism.orientationIndex] || 'E';
+          const badgeText = `#${prism.index} \u00b7 ${dirLabel}`;
+          ctx.fillStyle = 'rgba(28, 22, 16, 0.88)';
+          ctx.strokeStyle = '#ffd98a';
+          ctx.lineWidth = 1.2;
+          this._roundRect(ctx, -26, prism.radius + 12, 52, 18, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#f5f0e1';
+          ctx.font = '700 10px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badgeText, 0, prism.radius + 21);
+        }
+
+        ctx.restore();
+      }
+    }
+
+    _drawRotationEffects(ctx, board) {
+      for (let i = 0; i < board.rotationEffects.length; i += 1) {
+        const fx = board.rotationEffects[i];
+        const t = fx.progress;
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const alpha = 1 - t;
+        const radius = 22 + easeOut * 30;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = fx.color || '#f5f0e1';
+        ctx.lineWidth = 2.5 * (1 - t * 0.5);
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (fx.label) {
+          ctx.fillStyle = fx.color || '#f5f0e1';
+          ctx.font = '700 12px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fx.label, fx.x, fx.y - 26 - easeOut * 16);
+        }
 
         ctx.restore();
       }

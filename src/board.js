@@ -3,10 +3,12 @@
 
   const HillsidePaddy = (global.HillsidePaddy = global.HillsidePaddy || {});
 
+  const CARDINAL_LABELS = ['E', 'S', 'W', 'N'];
+
   /**
    * Builds and updates the 2D hillside paddy game board entities in 1280x720 logical space.
-   * No full gameplay win/loss rules are implemented here; interactive objects provide
-   * direct visual feedback (rotating prism stalks, toggling periscope reveals).
+   * Supports prism stalk selection, 90-degree clockwise rotation, periscope direction sync,
+   * and visual feedback animations without full gameplay/gravity shifting rules.
    */
   class GameBoard {
     constructor() {
@@ -18,6 +20,9 @@
       this.prismStalks = [];
       this.periscopes = [];
       this.sentries = [];
+
+      this.selectedPrismId = null;
+      this.rotationEffects = [];
 
       this.flowOffset = 0;
       this.ambientTime = 0;
@@ -39,10 +44,76 @@
       this.prismStalks = layout.prismStalks;
       this.periscopes = layout.periscopes;
       this.sentries = layout.sentries;
+      this.rotationEffects = [];
+
+      this.selectedPrismId =
+        this.prismStalks.length > 0 ? this.prismStalks[0].id : null;
+      this._syncSelectionFlags();
+      this._syncAllPeriscopeReveals(true);
     }
 
     /**
-     * Advances smooth board animations (water runoff, sentries, prism easing, periscope reveal).
+     * Returns the currently selected prism stalk, if any.
+     * @returns {object | null}
+     */
+    getSelectedPrism() {
+      if (!this.selectedPrismId) {
+        return null;
+      }
+      return (
+        this.prismStalks.find((prism) => prism.id === this.selectedPrismId) || null
+      );
+    }
+
+    /**
+     * Selects a prism stalk by 0-based index.
+     * @param {number} index
+     * @returns {object | null}
+     */
+    selectPrismByIndex(index) {
+      if (this.prismStalks.length === 0) {
+        return null;
+      }
+      const normalized =
+        ((index % this.prismStalks.length) + this.prismStalks.length) %
+        this.prismStalks.length;
+      const target = this.prismStalks[normalized];
+      this.selectedPrismId = target.id;
+      this._syncSelectionFlags();
+      return target;
+    }
+
+    /**
+     * Cycles selection to the previous (-1) or next (+1) prism stalk.
+     * @param {number} delta
+     * @returns {object | null}
+     */
+    cycleSelectedPrism(delta) {
+      if (this.prismStalks.length === 0) {
+        return null;
+      }
+      const currentIdx = this.prismStalks.findIndex(
+        (prism) => prism.id === this.selectedPrismId
+      );
+      const baseIdx = currentIdx >= 0 ? currentIdx : 0;
+      return this.selectPrismByIndex(baseIdx + delta);
+    }
+
+    /**
+     * Rotates the currently selected prism stalk 90 degrees clockwise.
+     * @returns {{rotated: boolean, prismId: string, periscopeId: string | null} | null}
+     */
+    rotateSelectedPrism() {
+      const prism = this.getSelectedPrism() || this.selectPrismByIndex(0);
+      if (!prism) {
+        return null;
+      }
+      return this._rotatePrism(prism);
+    }
+
+    /**
+     * Advances smooth board animations (water runoff, sentries, prism easing,
+     * periscope aim/reveal, and rotation feedback ripples).
      * @param {number} dtSeconds
      * @param {string} gameState
      */
@@ -54,24 +125,32 @@
       this.ambientTime += dtSeconds;
       this.flowOffset = (this.flowOffset + dtSeconds * 68) % 1000;
 
-      // Smoothly ease prism stalk rotations
+      // Smoothly ease prism stalk clockwise rotations
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
         const diff = prism.targetAngle - prism.angle;
         if (Math.abs(diff) > 0.001) {
-          prism.angle += diff * Math.min(1, dtSeconds * 11);
+          prism.angle += diff * Math.min(1, dtSeconds * 13);
         } else {
           prism.angle = prism.targetAngle;
         }
       }
 
-      // Smoothly animate periscope extension and linked hidden corridor visibility
+      // Smoothly ease periscope aim angles and hidden corridor reveals
       for (let i = 0; i < this.periscopes.length; i += 1) {
         const scope = this.periscopes[i];
+
+        const aimDiff = scope.targetAimAngle - scope.aimAngle;
+        if (Math.abs(aimDiff) > 0.001) {
+          scope.aimAngle += aimDiff * Math.min(1, dtSeconds * 11);
+        } else {
+          scope.aimAngle = scope.targetAimAngle;
+        }
+
         const target = scope.active ? 1 : 0;
         const delta = target - scope.revealProgress;
         if (Math.abs(delta) > 0.002) {
-          scope.revealProgress += delta * Math.min(1, dtSeconds * 6);
+          scope.revealProgress += delta * Math.min(1, dtSeconds * 7);
         } else {
           scope.revealProgress = target;
         }
@@ -81,6 +160,15 @@
         );
         if (linked) {
           linked.revealAlpha = scope.revealProgress;
+        }
+      }
+
+      // Advance and prune rotation visual feedback ripples
+      for (let i = this.rotationEffects.length - 1; i >= 0; i -= 1) {
+        const fx = this.rotationEffects[i];
+        fx.progress += dtSeconds / fx.duration;
+        if (fx.progress >= 1) {
+          this.rotationEffects.splice(i, 1);
         }
       }
 
@@ -108,68 +196,124 @@
     }
 
     /**
-     * Updates hover states for interactive board elements.
+     * Updates hover state for prism stalks.
      * @param {number} logicalX
      * @param {number} logicalY
-     * @returns {boolean} true if pointer is over an interactive element
+     * @returns {boolean} true if pointer is over a rotatable prism stalk
      */
     handlePointerMove(logicalX, logicalY) {
-      let hoveringInteractive = false;
+      let hoveringPrism = false;
 
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
-        const hit = this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 8;
+        const hit =
+          this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 12;
         prism.hovered = hit;
         if (hit) {
-          hoveringInteractive = true;
+          hoveringPrism = true;
         }
       }
 
-      for (let i = 0; i < this.periscopes.length; i += 1) {
-        const scope = this.periscopes[i];
-        const hit = this._dist(logicalX, logicalY, scope.x, scope.y) <= scope.radius + 8;
-        scope.hovered = hit;
-        if (hit) {
-          hoveringInteractive = true;
-        }
-      }
-
-      return hoveringInteractive;
+      return hoveringPrism;
     }
 
     clearHover() {
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         this.prismStalks[i].hovered = false;
       }
-      for (let i = 0; i < this.periscopes.length; i += 1) {
-        this.periscopes[i].hovered = false;
-      }
     }
 
     /**
-     * Handles click interaction on prism stalks (rotate) and periscopes (toggle reveal).
+     * Selects the clicked/tapped prism stalk and rotates it 90 degrees clockwise.
      * @param {number} logicalX
      * @param {number} logicalY
-     * @returns {{type: string, id: string} | null}
+     * @returns {{rotated: boolean, prismId: string, periscopeId: string | null} | null}
      */
-    handlePointerClick(logicalX, logicalY) {
+    handlePointerDown(logicalX, logicalY) {
       for (let i = 0; i < this.prismStalks.length; i += 1) {
         const prism = this.prismStalks[i];
-        if (this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 10) {
-          prism.targetAngle += Math.PI / 2;
-          return { type: 'prism', id: prism.id };
+        if (
+          this._dist(logicalX, logicalY, prism.x, prism.y) <= prism.radius + 14
+        ) {
+          this.selectedPrismId = prism.id;
+          this._syncSelectionFlags();
+          return this._rotatePrism(prism);
         }
       }
+      return null;
+    }
 
+    _rotatePrism(prism) {
+      prism.orientationIndex = (prism.orientationIndex + 1) % 4;
+      prism.targetAngle += Math.PI / 2;
+
+      const cardinal = CARDINAL_LABELS[prism.orientationIndex];
+      this.rotationEffects.push({
+        x: prism.x,
+        y: prism.y,
+        progress: 0,
+        duration: 0.55,
+        label: `+90\u00b0 ${cardinal}`,
+        color: '#f5f0e1',
+      });
+
+      const scope = this._updatePeriscopeFromPrism(prism);
+      return {
+        rotated: true,
+        prismId: prism.id,
+        periscopeId: scope ? scope.id : null,
+      };
+    }
+
+    _updatePeriscopeFromPrism(prism) {
+      const scope = this.periscopes.find(
+        (item) => item.id === prism.linkedPeriscopeId
+      );
+      if (!scope) {
+        return null;
+      }
+
+      const deltaSteps = (prism.orientationIndex - scope.orientationIndex + 4) % 4;
+      scope.orientationIndex = prism.orientationIndex;
+      if (deltaSteps > 0) {
+        scope.targetAimAngle += deltaSteps * (Math.PI / 2);
+      }
+
+      scope.active = scope.orientationIndex === scope.revealDirectionIndex;
+
+      this.rotationEffects.push({
+        x: scope.x,
+        y: scope.y,
+        progress: 0,
+        duration: 0.5,
+        label: scope.active ? 'REVEAL' : CARDINAL_LABELS[scope.orientationIndex],
+        color: '#8ce8ff',
+      });
+
+      return scope;
+    }
+
+    _syncSelectionFlags() {
+      for (let i = 0; i < this.prismStalks.length; i += 1) {
+        const prism = this.prismStalks[i];
+        prism.selected = prism.id === this.selectedPrismId;
+      }
+    }
+
+    _syncAllPeriscopeReveals(snapAngles) {
       for (let i = 0; i < this.periscopes.length; i += 1) {
         const scope = this.periscopes[i];
-        if (this._dist(logicalX, logicalY, scope.x, scope.y) <= scope.radius + 10) {
-          scope.active = !scope.active;
-          return { type: 'periscope', id: scope.id };
+        scope.active = scope.orientationIndex === scope.revealDirectionIndex;
+        if (snapAngles) {
+          scope.revealProgress = scope.active ? 1 : 0;
+        }
+        const linked = this.corridors.find(
+          (corridor) => corridor.id === scope.targetCorridorId
+        );
+        if (linked && snapAngles) {
+          linked.revealAlpha = scope.revealProgress;
         }
       }
-
-      return null;
     }
 
     _dist(x1, y1, x2, y2) {
@@ -187,7 +331,6 @@
         };
       }
 
-      // Multi-segment polyline sampling
       let totalLen = 0;
       const segLens = [];
       for (let i = 0; i < points.length - 1; i += 1) {
@@ -229,7 +372,6 @@
       const id = levelConfig ? levelConfig.id : 1;
       const variant = (id - 1) % 3;
 
-      // Upper, middle, and lower terrace platforms (all comfortably within [80..1200, 90..660])
       const terraces = [
         {
           id: 'terrace-source',
@@ -287,7 +429,6 @@
         },
       ];
 
-      // Add a central stepping terrace for higher levels (4..9)
       if (id >= 4) {
         terraces.push({
           id: 'terrace-center-step',
@@ -300,7 +441,6 @@
         });
       }
 
-      // Water channels with animated monsoon runoff connecting upper -> mid -> lower terraces
       const waterChannels = [
         {
           id: 'channel-top-west',
@@ -346,7 +486,6 @@
         },
       ];
 
-      // Wooden/bamboo sluice gates placed on key water junctions
       const sluiceGates = [
         { id: 'sluice-1', x: 375, y: 248, orientation: 'horizontal' },
         { id: 'sluice-2', x: 615, y: 181, orientation: 'vertical' },
@@ -354,7 +493,6 @@
         { id: 'sluice-4', x: 930, y: 474, orientation: 'horizontal' },
       ];
 
-      // Safe corridors, blocked paths, and hidden corridors revealed by periscopes
       const corridors = [
         {
           id: 'corridor-safe-mid',
@@ -419,64 +557,89 @@
         },
       ];
 
-      // Rotatable prism stalks on terraced paddy platforms
+      // Orientation indices: 0 = East, 1 = South, 2 = West, 3 = North (clockwise)
       const prismStalks = [
         {
           id: 'prism-1',
+          index: 1,
           x: 270,
           y: 174,
+          orientationIndex: 0,
           angle: 0,
           targetAngle: 0,
+          linkedPeriscopeId: 'periscope-1',
           radius: 24,
           hovered: false,
+          selected: false,
         },
         {
           id: 'prism-2',
+          index: 2,
           x: 880,
           y: 192,
-          angle: Math.PI / 2,
-          targetAngle: Math.PI / 2,
+          orientationIndex: 1,
+          angle: Math.PI * 0.5,
+          targetAngle: Math.PI * 0.5,
+          linkedPeriscopeId: 'periscope-1',
           radius: 24,
           hovered: false,
+          selected: false,
         },
         {
           id: 'prism-3',
+          index: 3,
           x: 370,
           y: 378,
+          orientationIndex: 2,
           angle: Math.PI,
           targetAngle: Math.PI,
+          linkedPeriscopeId: 'periscope-2',
           radius: 24,
           hovered: false,
+          selected: false,
         },
         {
           id: 'prism-4',
+          index: 4,
           x: 840,
           y: 578,
-          angle: 0,
-          targetAngle: 0,
+          orientationIndex: 3,
+          angle: Math.PI * 1.5,
+          targetAngle: Math.PI * 1.5,
+          linkedPeriscopeId: 'periscope-2',
           radius: 24,
           hovered: false,
+          selected: false,
         },
       ];
 
       if (id >= 5) {
         prismStalks.push({
           id: 'prism-5',
+          index: 5,
           x: 610,
           y: 254,
-          angle: Math.PI / 2,
-          targetAngle: Math.PI / 2,
+          orientationIndex: 1,
+          angle: Math.PI * 0.5,
+          targetAngle: Math.PI * 0.5,
+          linkedPeriscopeId: 'periscope-1',
           radius: 22,
           hovered: false,
+          selected: false,
         });
       }
 
-      // Periscope mechanisms that reveal linked hidden corridors
+      // Periscopes: direction updates clockwise from linked prism orientation.
+      // Revealing hidden corridor occurs when aligned with revealDirectionIndex.
       const periscopes = [
         {
           id: 'periscope-1',
           x: 1055,
           y: 190,
+          orientationIndex: 0,
+          aimAngle: 0,
+          targetAimAngle: 0,
+          revealDirectionIndex: 2, // West toward corridor-hidden-upper
           active: false,
           revealProgress: 0,
           targetCorridorId: 'corridor-hidden-upper',
@@ -488,6 +651,10 @@
           id: 'periscope-2',
           x: 215,
           y: 584,
+          orientationIndex: 2,
+          aimAngle: Math.PI,
+          targetAimAngle: Math.PI,
+          revealDirectionIndex: 0, // East toward corridor-hidden-bridge
           active: false,
           revealProgress: 0,
           targetCorridorId: 'corridor-hidden-bridge',
@@ -497,7 +664,6 @@
         },
       ];
 
-      // Patrolling sentries with explicit visible movement paths
       const sentrySpeedScale = 0.16 + Math.min(id, 9) * 0.015;
       const sentries = [
         {
@@ -547,7 +713,6 @@
         });
       }
 
-      // Initialize sentry positions at t = progress
       for (let i = 0; i < sentries.length; i += 1) {
         const s = sentries[i];
         const pos = this._samplePath(s.path, s.progress);

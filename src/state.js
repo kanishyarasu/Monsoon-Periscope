@@ -151,6 +151,19 @@
       }
     }
 
+    /**
+     * Increments the HUD action counter by 1 during active play.
+     * @returns {boolean} true if recorded
+     */
+    recordAction() {
+      if (this._state !== HillsidePaddy.GAME_STATES.PLAYING) {
+        return false;
+      }
+      this._moves += 1;
+      this._emit(this._state);
+      return true;
+    }
+
     toggleSound() {
       this._soundEnabled = !this._soundEnabled;
       this._emit(this._state);

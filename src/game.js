@@ -5,7 +5,7 @@
 
   /**
    * Top-level game coordinator linking state management, board entities,
-   * responsive renderer, UI, and frame loop.
+   * player input controls, responsive renderer, UI, and frame loop.
    */
   class Game {
     constructor() {
@@ -30,6 +30,7 @@
       this._onPointerMove = (event) => this._handlePointerMove(event);
       this._onPointerDown = (event) => this._handlePointerDown(event);
       this._onPointerLeave = () => this._handlePointerLeave();
+      this._onKeyDown = (event) => this._handleKeyDown(event);
     }
 
     /**
@@ -47,6 +48,7 @@
       this.canvas.addEventListener('pointermove', this._onPointerMove);
       this.canvas.addEventListener('pointerdown', this._onPointerDown);
       this.canvas.addEventListener('pointerleave', this._onPointerLeave);
+      global.addEventListener('keydown', this._onKeyDown);
 
       this._lastTimestamp = global.performance.now();
       this._rafId = global.requestAnimationFrame(this._tick);
@@ -67,9 +69,14 @@
       this.canvas.removeEventListener('pointermove', this._onPointerMove);
       this.canvas.removeEventListener('pointerdown', this._onPointerDown);
       this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
+      global.removeEventListener('keydown', this._onKeyDown);
 
       this.renderer.destroy();
       this.ui.destroy();
+    }
+
+    _isInteractiveState() {
+      return this.stateManager.state === HillsidePaddy.GAME_STATES.PLAYING;
     }
 
     _handleStateChange(snapshot) {
@@ -91,7 +98,10 @@
     }
 
     _handlePointerMove(event) {
-      if (this.stateManager.state !== HillsidePaddy.GAME_STATES.PLAYING) {
+      if (!this._isInteractiveState()) {
+        return;
+      }
+      if (event.pointerType === 'touch') {
         return;
       }
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
@@ -100,16 +110,85 @@
     }
 
     _handlePointerDown(event) {
-      if (this.stateManager.state !== HillsidePaddy.GAME_STATES.PLAYING) {
+      if (!this._isInteractiveState()) {
         return;
       }
+      if (event.pointerType === 'mouse' && event.button !== 0) {
+        return;
+      }
+
       const point = this.renderer.screenToLogical(event.clientX, event.clientY);
-      this.board.handlePointerClick(point.x, point.y);
+      const result = this.board.handlePointerDown(point.x, point.y);
+      if (result && result.rotated) {
+        this.stateManager.recordAction();
+      }
     }
 
     _handlePointerLeave() {
       this.board.clearHover();
       this.canvas.style.cursor = 'default';
+    }
+
+    _handleKeyDown(event) {
+      if (!this._isInteractiveState()) {
+        return;
+      }
+
+      const key = event.key;
+      const isToolbarButtonFocused =
+        event.target &&
+        typeof event.target.closest === 'function' &&
+        Boolean(event.target.closest('button'));
+
+      // Cycle prism selection
+      if (
+        key === 'ArrowLeft' ||
+        key === 'ArrowUp' ||
+        key === 'a' ||
+        key === 'A' ||
+        key === 'w' ||
+        key === 'W'
+      ) {
+        event.preventDefault();
+        this.board.cycleSelectedPrism(-1);
+        return;
+      }
+
+      if (
+        key === 'ArrowRight' ||
+        key === 'ArrowDown' ||
+        key === 'd' ||
+        key === 'D' ||
+        key === 's' ||
+        key === 'S'
+      ) {
+        event.preventDefault();
+        this.board.cycleSelectedPrism(1);
+        return;
+      }
+
+      // Direct number key prism selection (1..9)
+      if (/^[1-9]$/.test(key)) {
+        const index = Number(key) - 1;
+        if (index < this.board.prismStalks.length) {
+          this.board.selectPrismByIndex(index);
+        }
+        return;
+      }
+
+      // Rotate selected prism 90 degrees clockwise
+      const isRotateKey =
+        key === 'r' ||
+        key === 'R' ||
+        ((key === ' ' || key === 'Enter') && !isToolbarButtonFocused);
+
+      if (isRotateKey) {
+        event.preventDefault();
+        const result = this.board.rotateSelectedPrism();
+        if (result && result.rotated) {
+          this.stateManager.recordAction();
+        }
+      }
     }
 
     _loop(timestamp) {

@@ -20,6 +20,7 @@
       this.hudLevelIndicator = document.getElementById('hud-level-indicator');
       this.hudLevelTrack = document.getElementById('hud-level-track');
       this.hudScore = document.getElementById('hud-score');
+      this.hudActionsCard = document.getElementById('hud-actions-card');
       this.hudMoves = document.getElementById('hud-moves');
       this.hudWaterValue = document.getElementById('hud-water-value');
       this.hudWaterFill = document.getElementById('hud-water-fill');
@@ -64,6 +65,8 @@
       this.btnGameOverMenu = document.getElementById('btn-gameover-menu');
 
       this._unsubscribe = null;
+      this._lastRenderedMoves = 0;
+      this._pulseTimeoutId = null;
       this._onKeyDown = (event) => this._handleKeyDown(event);
     }
 
@@ -81,6 +84,10 @@
       if (this._unsubscribe) {
         this._unsubscribe();
         this._unsubscribe = null;
+      }
+      if (this._pulseTimeoutId !== null) {
+        global.clearTimeout(this._pulseTimeoutId);
+        this._pulseTimeoutId = null;
       }
       global.removeEventListener('keydown', this._onKeyDown);
     }
@@ -111,9 +118,25 @@
       this.hudLevelIndicator.textContent = `${level} / ${TOTAL_LEVELS}`;
       this._updateLevelTrack(level);
 
-      // Sync Score, Moves, Water Level
+      // Sync Score, Actions, Water Level
       this.hudScore.textContent = score.toLocaleString();
       this.hudMoves.textContent = String(moves);
+      if (moves > this._lastRenderedMoves && this.hudActionsCard) {
+        this.hudActionsCard.classList.remove('is-pulsing');
+        // Force reflow so rapid consecutive rotations re-trigger the subtle pulse
+        void this.hudActionsCard.offsetWidth;
+        this.hudActionsCard.classList.add('is-pulsing');
+        if (this._pulseTimeoutId !== null) {
+          global.clearTimeout(this._pulseTimeoutId);
+        }
+        this._pulseTimeoutId = global.setTimeout(() => {
+          if (this.hudActionsCard) {
+            this.hudActionsCard.classList.remove('is-pulsing');
+          }
+          this._pulseTimeoutId = null;
+        }, 220);
+      }
+      this._lastRenderedMoves = moves;
       this.hudWaterValue.textContent = `${waterLevel}%`;
       this.hudWaterFill.style.width = `${waterLevel}%`;
       if (this.hudWaterMeter) {
