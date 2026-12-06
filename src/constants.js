@@ -58,6 +58,11 @@
   });
 
   /**
+   * Current release version.
+   */
+  HillsidePaddy.VERSION = '1.0.0';
+
+  /**
    * Total number of planned hillside levels.
    */
   HillsidePaddy.TOTAL_LEVELS = 9;
